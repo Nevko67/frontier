@@ -1,0 +1,599 @@
+'use strict';
+// Simulation state and commands are independent of canvas rendering.
+let N=50, SIZE=N*N;const RES=['gold','wood','stone','iron'];
+// Difficulty changes only the bot's budget, reaction cadence and strategic commitment.
+const DIFFICULTY={Frosty:{income:1,interval:2.5,batch:3,attack:11,reserve:2,scouts:3},Easy:{income:.65,interval:5,batch:1,attack:18,reserve:4,scouts:2},Normal:{income:1,interval:3.5,batch:2,attack:14,reserve:3,scouts:3},Hard:{income:1,interval:2.5,batch:3,attack:11,reserve:2,scouts:3},Brutal:{income:1.15,interval:1.8,batch:3,attack:9,reserve:2,scouts:4},Impossible:{income:2,interval:1.1,batch:5,attack:8,reserve:2,scouts:4},Wrath:{income:1,interval:1,batch:0,attack:1,reserve:0,scouts:0},God:{income:1,interval:.25,batch:12,attack:1,reserve:0,scouts:0}};
+function botDifficulty(side=1){const difficulty=state.spectator?state.botDifficulties[side]:state.difficulty,cfg=DIFFICULTY[difficulty]||DIFFICULTY.Normal;if(difficulty!=='Brutal'||state.pvp)return cfg;const t=Math.max(0,state.time),opening=Math.min(1,t/90),ramp=Math.min(1,Math.max(0,(t-90)/330));return {...cfg,income:.9+.2*opening+.9*ramp,goldIncome:t<90?.95+.15*opening:1.1+.9*ramp,interval:3.2-.6*opening-1.5*ramp,batch:t<90?2:t<240?3:t<420?4:5,attack:t<90?14:Math.round(12-4*ramp),reserve:2,scouts:4}}
+
+const TYPES={
+ warden:{name:'Dawnwarden',icon:'✥',mark:'D',wrathOnly:true,role:'Melee divine hunter · divine shots deal 99% max HP',hp:100,dmg:3,speed:2.8,range:1.4,claim:3,cost:[120,40,20,20]},
+ godGuard:{name:'Guard of the God',mark:'G',icon:'♜',divine:true,enemyOnly:true,hp:600,dmg:40,speed:.5,range:1.5,claim:3,cost:[0,0,0,0]},
+ godArcher:{name:'Archer of the God',mark:'A',icon:'➹',divine:true,enemyOnly:true,hp:1,dmg:1,instantKill:true,attackInterval:.25,speed:2.3,range:6,claim:3,cost:[0,0,0,0]},
+ godCannoneer:{name:'Cannoneer of the God',mark:'C',icon:'◈',divine:true,enemyOnly:true,hp:60,dmg:60,attackInterval:3,splash:2,splashScale:1,speed:1.5,range:7,claim:3,cost:[0,0,0,0]},
+ godEmissary:{name:'Emissary of the God',mark:'E',icon:'✶',divine:true,enemyOnly:true,hp:120,dmg:1,contactDps:4,speed:20,range:1.3,claim:6,cost:[0,0,0,0]},
+ godKnight:{name:'Knight of the God',mark:'K',icon:'♞',divine:true,enemyOnly:true,hp:600,dmg:1,instantKill:true,damageTaken:.01,speed:1.8,range:1.4,claim:3,cost:[0,0,0,0]},
+ godSoldier:{name:'Soldier of the God',mark:'S',icon:'⚔',divine:true,enemyOnly:true,hp:120,dmg:30,attackInterval:.2,speed:3.8,range:1.3,claim:3,cost:[0,0,0,0]},woodcutter:{name:'Woodcutter',icon:'⚒',mark:'W',role:'Forest worker · +0.7 Wood/s',hp:40,dmg:0,speed:2.2,range:0,claim:2,cost:[65,0,0,0]},miner:{name:'Miner',icon:'⛏',mark:'P',role:'Mountain worker · +0.5 Stone / +0.25 Iron/s',hp:45,dmg:0,speed:2,range:0,claim:2,cost:[80,20,0,0]},soldier:{name:'Soldier',icon:'⚔',hp:65,dmg:12,speed:2.4,range:1.3,claim:3,cost:[35,0,0,0]},scout:{name:'Scout',icon:'➶',hp:32,dmg:5,speed:4,range:1.2,claim:3,vision:12,cost:[25,10,0,0]},banner:{name:'Banner',icon:'⚑',hp:70,dmg:0,speed:2,range:0,claim:3.75,cost:[40,15,0,0]},archer:{name:'Archer',icon:'➹',hp:38,dmg:10,speed:2.3,range:5,claim:3,cost:[45,25,0,0]},knight:{name:'Knight',icon:'♞',hp:150,dmg:16,speed:1.8,range:1.4,claim:3,cost:[70,0,0,25]},siege:{name:'Siege',icon:'♜',hp:85,dmg:28,unitDamageScale:.65,speed:1.4,range:5,claim:3,cost:[90,40,0,30]},rider:{name:'Rider',icon:'♘',mark:'R',role:'Fast raider',hp:75,dmg:13,speed:3.8,range:1.3,claim:3,cost:[55,0,0,15]},medic:{name:'Medic',icon:'✚',mark:'+',role:'Heals units · 6 HP/s',hp:45,dmg:0,speed:2.2,range:3,claim:3,cost:[60,20,0,0]},cannoneer:{name:'Cannoneer',icon:'◈',mark:'C',role:'Long-range splash',hp:55,dmg:16,splash:1.5,splashScale:.35,speed:1.5,range:6,claim:3,cost:[95,35,0,30]},thief:{name:'Thief',icon:'◆',mark:'T',role:'Steals 6 Gold/s at castle',hp:32,dmg:0,speed:4.2,range:1.8,claim:2.5,cost:[50,0,0,10]},mage:{name:'Mage',icon:'✦',mark:'M',role:'Short-range splash',hp:45,dmg:14,splash:1.8,splashScale:.7,speed:2.1,range:2.8,claim:3,cost:[70,25,0,20]},spawner:{name:'Brood Carrier',icon:'♧',mark:'B',role:'Brood capacity 2 → 4 → 6; branch at Level 4',hp:220,dmg:0,speed:1.2,range:0,claim:3,cost:[600,160,100,120]},tower:{name:'Tower',icon:'♜',hp:180,dmg:18,speed:0,range:7,claim:4,cost:[65,40,20,0]},wall:{name:'Wall',icon:'▥',hp:350,dmg:0,speed:0,range:0,claim:2,cost:[20,10,40,0]},cannon:{name:'Cannon',icon:'◉',role:'Small blast · 0.75 tile splash',hp:150,dmg:35,splash:.75,splashScale:.35,speed:0,range:7,claim:4,cost:[140,40,30,40]},guard:{name:'Guard Tower',icon:'♖',mark:'G',role:'5× damage to thieves',hp:160,dmg:5,speed:0,range:7,claim:4,cost:[70,35,0,10]},charger:{name:'Charger',icon:'ϟ',mark:'Z',role:'Drains Gold · slows enemies',hp:140,dmg:0,speed:0,range:5,claim:4,cost:[90,30,0,30]},bank:{name:'Bank',icon:'¤',mark:'$',role:'Banks 1–2: 3/s · 3–4: 2/s · 5+: 1/s',hp:100,dmg:0,speed:0,range:0,claim:3,cost:[100,40,20,0]},sniper:{name:'Sniper Tower',icon:'⌖',mark:'S',role:'55 damage · 3.5s reload · weak within 3 tiles',hp:100,dmg:55,attackInterval:3.5,speed:0,range:6,vision:7,claim:4,cost:[70,25,0,20]},beacon:{name:'Repair Beacon',icon:'✧',mark:'+',role:'Repairs structures · 6 HP/s',hp:120,dmg:0,speed:0,range:4,claim:3,cost:[90,20,40,20]},castle:{name:'Castle',icon:'♛',hp:900,dmg:22,speed:0,range:8,claim:9,cost:[0,0,0,0]}};
+const $=id=>document.getElementById(id), idx=(x,y)=>Math.floor(y)*N+Math.floor(x), inside=(x,y)=>x>=0&&y>=0&&x<N&&y<N, dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+let state,selected=new Set(),mode=null,tab='units',paused=true,started=false,cam={x:8,y:8,z:22},keys={},nextId=1,toastUntil=0,lastUI=0,acc=0;
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function makeGame(seed=Date.now()>>>0,gameMode=$('gameMode')?.value,difficulty=$('difficulty').value){N=50;SIZE=N*N;drawMini.tmp=null;const r=rng(seed),terrain=new Uint8Array(SIZE);for(let y=0;y<N;y++)for(let x=0;x<N;x++){let v=Math.sin(x*.16+Math.sin(y*.09)*2)+Math.cos(y*.18+Math.sin(x*.08)*2);if(v>1.25&&r()>.12)terrain[idx(x,y)]=1;}
+ const rough=terrain.slice();
+ // A guaranteed winding route connects the two corners; all sites lie on connected ground.
+ for(let t=0;t<N;t++)for(let d=-4;d<=4;d++)for(let e=-2;e<=2;e++){let x=t+d,y=t+Math.round(Math.sin(t*.09)*9)+e;if(inside(x,y))terrain[idx(x,y)]=0;}
+ for(const c of [{x:8,y:8},{x:N-9,y:N-9}])for(let y=c.y-11;y<=c.y+11;y++)for(let x=c.x-11;x<=c.x+11;x++)if(inside(x,y))terrain[idx(x,y)]=0;
+ // Rotational symmetry gives both corners identical terrain and access.
+ for(let i=0;i<SIZE/2;i++){const j=SIZE-1-i;terrain[i]=terrain[j]=Math.min(terrain[i],terrain[j])}
+ const features=new Uint8Array(SIZE); // 0 plain, 1 forest, 2 river, 3 bridge, 4 mountain pass
+ for(let i=0;i<SIZE/2;i++){const j=SIZE-1-i,x=i%N,y=i/N|0,mx=N-1-x,my=N-1-y;
+  const safe=Math.min(Math.hypot(x-8,y-8),Math.hypot(x-(N-9),y-(N-9)))<11;
+  if(!terrain[i]&&!safe){if((rough[i]||rough[j])&&Math.abs(x-y)<9)features[i]=features[j]=4;
+   else if(Math.sin(x*.57+seed%7)+Math.cos(y*.43)>1.1)features[i]=features[j]=1}
+ }
+ // Mountain ridges have deliberate gates rather than enclosing either starting corner.
+ for(let i=0;i<SIZE/2;i++){const x=i%N,y=i/N|0,j=SIZE-1-i,safe=Math.min(Math.hypot(x-8,y-8),Math.hypot(x-(N-9),y-(N-9)))<11;
+  const ridge=Math.abs(x-(N*.5+7*Math.sin(y*.17+seed%5)))<2;
+  if(ridge&&!safe){const pass=Math.abs(y-12)<1.5||Math.abs(y-24.5)<1.5||Math.abs(y-37)<1.5||Math.abs(x-y)<4;terrain[i]=terrain[j]=pass?0:1;features[i]=features[j]=pass?4:0}
+ }
+ // A diagonal river has three broad crossings; accessible banks connect the crossings.
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=idx(x,y),d=Math.abs(x+y-(N-1));
+  if(d<=1){terrain[i]=1;features[i]=2;const crossing=Math.abs(x-(N-1)*.25)<2.5||Math.abs(x-(N-1)*.5)<2.5||Math.abs(x-(N-1)*.75)<2.5;if(crossing){terrain[i]=0;features[i]=3}}
+  else if(d<=3){if(terrain[i])features[i]=4;terrain[i]=0}
+ }
+ // Reapply rotation to overlays and banks as well as the original mountain field.
+ for(let i=0;i<SIZE/2;i++){const j=SIZE-1-i;terrain[j]=terrain[i];features[j]=features[i]}
+ const reachable=new Uint8Array(SIZE),q=[idx(8,8)];reachable[q[0]]=1;for(let k=0;k<q.length;k++){const i=q[k],x=i%N,y=i/N|0;for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){let xx=x+dx,yy=y+dy,j=idx(xx,yy);if(inside(xx,yy)&&!terrain[j]&&!reachable[j]){reachable[j]=1;q.push(j)}}}
+ let sites=[];function site(x,y,type,owner=-1){terrain[idx(x,y)]=0;features[idx(x,y)]=0;sites.push({id:nextId++,x:x+.5,y:y+.5,type,owner,capture:0,by:-1})}
+ for(let s=0;s<2;s++){let b=s?N-9:8,sg=s?-1:1;for(let k=0;k<4;k++)site(b+sg*(k%2*6+3),b+sg*(Math.floor(k/2)*6+3),k,s)}
+ for(let k=0;k<80;k++){let x=4+Math.floor(r()*(N-8)),y=4+Math.floor(r()*(N-8)),mx=N-1-x,my=N-1-y;
+  if(features[idx(x,y)]!==3&&features[idx(mx,my)]!==3&&reachable[idx(x,y)]&&reachable[idx(mx,my)]&&Math.hypot(x-mx,y-my)>6&&sites.every(n=>Math.min(Math.hypot(n.x-(x+.5),n.y-(y+.5)),Math.hypot(n.x-(mx+.5),n.y-(my+.5)))>6)){site(x,y,k%4);site(mx,my,k%4)}}
+ state={version:1,mapSize:N,gameMode:gameMode==='war'?'war':'classic',seed,time:0,terrain:Array.from(terrain),features:Array.from(features),sites,entities:[],money:[[260,150,100,75],[260,150,100,75]],owner:Array(SIZE).fill(-1),supply:[[],[]],visible:[[],[]],explored:[Array(SIZE).fill(0),Array(SIZE).fill(0)],memory:[{},{}],difficulty,frostUpgradesUnlocked:!!window.FrontierAvailability?.frostyEnabled,research:[{},{}],botClock:0,worldClock:0,saveClock:0,ended:false,events:[]};
+ frostyMap();spawn(0,'castle',8.5,8.5);spawn(1,'castle',N-8.5,N-8.5);for(let s=0;s<2;s++)for(let k=0;k<3;k++)spawn(s,k===2?'scout':'soldier',s?N-12.5-k:12.5+k,s?N-10.5:10.5);if(wrathActive()){state.money[0].fill(1e9);wrathTick()}recalculate();return state;
+}
+
+// Frosty Mountains is solo-only. All timers use simulation seconds, including saves/replays.
+
+function challengeSide(){return state?.spectator&&state.challengeSide===1?1:0}
+function challengeEnemy(){return 1-challengeSide()}
+function validSpectatorResources(values){return Array.isArray(values)&&values.length===4&&values.every(v=>Number.isSafeInteger(v)&&v>=0&&v<=1e9)}
+function setSpectatorResources(side,values,operation='set'){
+ if(!state?.spectator||state.pvp||state.ended||![0,1].includes(side)||!validSpectatorResources(values)||!['set','add'].includes(operation))return false;
+ const next=values.map((n,k)=>operation==='add'?state.money[side][k]+n:n);if(next.some(n=>!Number.isFinite(n)||n<0||n>1e9))return false;
+ const before=state.money[side].slice();state.money[side]=next;(state.resourceOverrides||(state.resourceOverrides=[false,false]))[side]=true;
+ const edits=state.spectatorEdits||(state.spectatorEdits=[]);edits.push({time:state.time,side,operation,before,after:next.slice()});if(edits.length>100)edits.shift();event((side===0?'Blue':'Red')+' bot resources '+(operation==='add'?'increased':'set')+' by spectator.');return true;
+}
+function restoreSpectatorResources(side){if(!state?.spectator||state.pvp||state.ended||![0,1].includes(side))return false;if(state.resourceOverrides)state.resourceOverrides[side]=false;event((side===0?'Blue':'Red')+' bot automatic resource rules restored.');return true}
+
+function frostyActive(){return (state?.difficulty==='Frosty'||state?.spectator&&state.spectatorStage==='Frosty')&&!state.pvp}
+function frostyMap(){
+ if(!frostyActive())return;
+ const random=rng(state.seed^0x5f2057);state.snow=Array(SIZE).fill(0);
+ for(let i=0;i<SIZE/2;i++){const j=SIZE-1-i;if(!state.terrain[i]&&state.features[i]!==3&&random()<.65)state.snow[i]=state.snow[j]=1}
+}
+function frostSight(x,y,r,fn){
+ const sx=Math.floor(x),sy=Math.floor(y);
+ for(let yy=Math.max(0,sy-r|0);yy<=Math.min(N-1,Math.ceil(y+r));yy++)for(let xx=Math.max(0,sx-r|0);xx<=Math.min(N-1,Math.ceil(x+r));xx++){
+  if(Math.hypot(xx+.5-x,yy+.5-y)>r)continue;
+  let a=sx,b=sy,dx=Math.abs(xx-sx),dy=-Math.abs(yy-sy),stepX=sx<xx?1:-1,stepY=sy<yy?1:-1,err=dx+dy,blocked=false;
+  while(a!==xx||b!==yy){if((a!==sx||b!==sy)&&state.terrain[idx(a,b)]&&state.features[idx(a,b)]!==2){blocked=true;break}const e2=2*err,oldA=a,oldB=b;if(e2>=dy){err+=dy;a+=stepX}if(e2<=dx){err+=dx;b+=stepY}if(a!==oldA&&b!==oldB&&state.terrain[idx(a,oldB)]&&state.features[idx(a,oldB)]!==2&&state.terrain[idx(oldA,b)]&&state.features[idx(oldA,b)]!==2){blocked=true;break}}
+  if(!blocked)fn(idx(xx,yy));
+ }
+}
+function frostVisible(x,y,r,fn){return frostyActive()?frostSight(x,y,r,fn):flood(x,y,r,fn)}
+function frostFrozen(e){return frostyActive()&&e.side===challengeSide()&&e.frozen>0}
+function frostMove(e){if(frostFrozen(e))return 0;if(frostyActive()&&e.side===challengeEnemy())return 1;return (state.features?.[idx(e.x,e.y)]===1&&!upgradeStats(e).forestImmune?.85:1)*(frostyActive()&&state.snow?.[idx(e.x,e.y)]?.5:1)}
+function frostHit(attacker,target){
+ if(!frostyActive()||attacker.side!==challengeEnemy()||target.side!==challengeSide()||!TYPES[target.type].speed)return;
+ target.exposure=Math.min(60,(target.exposure||0)+8*(1-(target.coldShield||0)));
+ if(TYPES[attacker.type].range>=2.5)target.frozen=Math.max(target.frozen||0,1-(target.freezeShield||0));
+}
+function frostTick(dt){
+ if(!frostyActive())return;
+ const own=state.entities.filter(e=>e.side===challengeSide()&&e.hp>0),troops=own.filter(e=>TYPES[e.type].speed),shelters=own.filter(e=>!TYPES[e.type].speed);
+ for(const e of troops){e.frozen=Math.max(0,(e.frozen||0)-dt);if(shelters.some(t=>dist(e,t)<=(t.type==='beacon'&&upgradeRecord(t).level>=4&&upgradeRecord(t).branch===3?(upgradeRecord(t).level===5?8:6):4))){e.exposure=0;e.cold=false}else{e.exposure=(e.exposure||0)+dt*(1-(e.coldShield||0));e.cold=e.exposure>=20;if(e.cold)e.hp-=upgradeStats(e).hp*.01*dt}}
+ for(const e of shelters){if(e.type==='castle')continue;const near=troops.some(t=>t.hp>0&&dist(e,t)<=4);e.unattended=near?0:(e.unattended||0)+dt;e.frostUnsupplied=e.unattended>=30;e.supplied=!e.frostUnsupplied&&!!state.supply[challengeSide()][idx(e.x,e.y)]}
+}
+
+
+const SNIPER_PRICES={6:[70,25,0,20],8:[100,35,0,30],10:[140,45,0,40],12:[190,60,0,55]};
+function sniperRange(e){return e.sniperRange===undefined?12:Object.hasOwn(SNIPER_PRICES,e.sniperRange)?Number(e.sniperRange):6}
+function attackRange(e){return e.type==='sniper'?sniperRange(e):upgradeStats(e).range}
+function sightRange(e){return e.type==='sniper'?sniperRange(e)+1:upgradeStats(e).vision||9}
+function purchaseCost(type,range=TYPES.sniper.range){return type==='sniper'?SNIPER_PRICES[range]:TYPES[type]?.cost}
+function sniperLandError(side,x,y,range){let outside=0;for(let yy=Math.max(0,Math.floor(y-range));yy<=Math.min(N-1,Math.ceil(y+range));yy++)for(let xx=Math.max(0,Math.floor(x-range));xx<=Math.min(N-1,Math.ceil(x+range));xx++){if(!state.terrain[idx(xx,yy)]&&Math.hypot(xx+.5-x,yy+.5-y)<=range&&state.owner[idx(xx,yy)]!==side)outside++}return outside?'Sniper needs friendly territory throughout its '+range+'-tile radius: '+outside+' land cells are not yours':''}
+function sniperUpgradeError(side,e,range){if(!e||e.side!==side||e.type!=='sniper'||e.hp<=0)return 'Select your Sniper';if(!Number.isInteger(range)||!Object.hasOwn(SNIPER_PRICES,range)||range<=sniperRange(e))return 'Choose a longer range';const land=sniperLandError(side,e.x,e.y,range);if(land)return land;const price=purchaseCost('sniper',range).map((n,k)=>n-purchaseCost('sniper',sniperRange(e))[k]);const missing=price.map((n,k)=>Math.max(0,Math.ceil(n-state.money[side][k])));return missing.some(Boolean)?'Need '+missing.map((n,k)=>n?n+' more '+RES[k]:'').filter(Boolean).join(', '):''}
+function bankRates(side){const banks=state.entities.filter(e=>e.side===side&&e.type==='bank'&&e.hp>0).sort((a,b)=>a.id-b.id);return new Map(banks.map((e,index)=>[e.id,index<2?3:index<4?2:1]))}
+
+function spawn(side,type,x,y){const t=TYPES[type],e={id:nextId++,side,type,x,y,hp:t.hp,path:[],goal:null,cool:t.attackInterval||0,order:'hold',auto:(side===0||state.pvp)&&['scout','soldier','knight','siege','rider','medic','cannoneer','thief','mage','spawner','woodcutter','miner','warden'].includes(type),supplied:true};if(type==='sniper')e.sniperRange=TYPES.sniper.range;state.entities.push(e);e.hp=upgradeStats(e).hp;return e}
+function walk(x,y){return inside(x,y)&&!state.terrain[idx(x,y)]}
+function flood(x,y,r,fn){const sx=Math.floor(x),sy=Math.floor(y),queue=[[sx,sy]],seen=new Set([idx(sx,sy)]);for(let k=0;k<queue.length;k++){const [xx,yy]=queue[k];if(!walk(xx,yy)||Math.hypot(xx+.5-x,yy+.5-y)>r)continue;fn(idx(xx,yy),xx,yy);for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){let a=xx+dx,b=yy+dy,j=idx(a,b);if(inside(a,b)&&!seen.has(j)){seen.add(j);queue.push([a,b])}}}}
+function recalculate(){const owner=Array(SIZE).fill(-1),priority=new Int8Array(SIZE),distance=new Float32Array(SIZE).fill(1e9);function claim(e,r,p){flood(e.x,e.y,r,(i,x,y)=>{const d=Math.hypot(x+.5-e.x,y+.5-e.y);if(p>priority[i]||p===priority[i]&&d<distance[i]-.001){priority[i]=p;distance[i]=d;owner[i]=e.side}else if(p===priority[i]&&Math.abs(d-distance[i])<.001&&owner[i]!==e.side)owner[i]=-1})}
+ for(const e of state.entities)if(!phased(e))claim(e,upgradeStats(e).claim+(wrathActive()&&e.side===challengeSide()&&e.type==='banner'?2:0),TYPES[e.type].speed?1:2);for(const n of state.sites)if(n.owner>=0)claim({...n,side:n.owner},3,1);
+ // War remembers only uncovered land. Active claims still use the normal priority rules.
+ if(state.gameMode==='war')for(let i=0;i<SIZE;i++)if(!state.terrain[i]&&priority[i]===0)owner[i]=state.owner[i]??-1;
+ if(wrathActive()){
+  const castleLand=new Set();
+  for(const castle of state.entities.filter(e=>e.side===challengeSide()&&e.type==='castle'&&e.hp>0)){
+   flood(castle.x,castle.y,TYPES.castle.claim,i=>castleLand.add(i));
+  }
+  const soldierLand=new Set();
+  for(const soldier of state.entities.filter(e=>e.side===challengeSide()&&e.type==='soldier'&&e.hp>0)){
+   flood(soldier.x,soldier.y,TYPES.soldier.claim,i=>soldierLand.add(i));
+  }
+  for(const key of Object.keys(state.wrathClaims||{})){
+   const i=Number(key);
+   if(castleLand.has(i)&&soldierLand.has(i)){
+    delete state.wrathClaims[key];
+    (state.wrathReclaimed||(state.wrathReclaimed={}))[i]=1;
+   }
+   else if(!state.terrain[i])owner[i]=challengeEnemy();
+  }
+  for(const key of Object.keys(state.wrathReclaimed||{}))if(!state.terrain[key])owner[key]=challengeSide();
+ }
+ state.owner=owner;
+ for(let s=0;s<2;s++){let vis=Array(SIZE).fill(0);for(const e of state.entities)if(e.side===s)frostVisible(e.x,e.y,sightRange(e),i=>vis[i]=1);for(const n of state.sites)if(n.owner===s)frostVisible(n.x,n.y,7,i=>vis[i]=1);// Mountains bordering visible ground are visible obstacles, not unexplored holes.
+ for(let i=0;i<SIZE;i++)if(!frostyActive()&&vis[i]&&!state.terrain[i]){const x=i%N,y=i/N|0;for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){let a=x+dx,b=y+dy;if(inside(a,b)&&state.terrain[idx(a,b)])vis[idx(a,b)]=1}}
+ if(wrathActive()&&s===challengeSide()){vis=owner.map(side=>side===s?1:0);const castle=state.entities.find(e=>e.side===s&&e.type==='castle');if(castle)vis[idx(castle.x,castle.y)]=1;state.explored[s].fill(0);state.memory[s]={}}
+ state.visible[s]=vis;for(let i=0;i<SIZE;i++)if(vis[i])state.explored[s][i]=1;
+ const supply=Array(SIZE).fill(0),q=[];for(const n of [...state.sites.filter(n=>n.owner===s),...state.entities.filter(e=>e.side===s&&e.type==='castle')]){let i=idx(n.x,n.y);if(owner[i]===s&&!supply[i]){supply[i]=1;q.push(i)}}for(let k=0;k<q.length;k++){let i=q[k],x=i%N,y=i/N|0;for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){let a=x+dx,b=y+dy,j=idx(a,b);if(inside(a,b)&&owner[j]===s&&!supply[j]){supply[j]=1;q.push(j)}}}state.supply[s]=supply;
+ for(const e of state.entities)if(e.side!==s&&vis[idx(e.x,e.y)]&&!TYPES[e.type].speed)state.memory[s][e.id]={...e};for(const id in state.memory[s]){let e=state.memory[s][id];if(vis[idx(e.x,e.y)]&&!state.entities.some(a=>a.id===e.id))delete state.memory[s][id]}}
+ for(const e of state.entities)e.supplied=e.type==='castle'||(!e.frostUnsupplied&&!!state.supply[e.side][idx(e.x,e.y)]);}
+// A* uses known terrain only. Unknown tiles are explored as the unit advances.
+function pathfind(e,g,blocked={}){const s=idx(e.x,e.y),target=idx(g.x,g.y),open=[s],came=new Int32Array(SIZE).fill(-1),cost=new Float32Array(SIZE).fill(Infinity),closed=new Uint8Array(SIZE);cost[s]=0;let best=s,bestD=Infinity;for(let iter=0;open.length&&iter<12000;iter++){let bi=0,bf=Infinity;for(let k=0;k<open.length;k++){let i=open[k],f=cost[i]+Math.abs(i%N-Math.floor(g.x))+Math.abs((i/N|0)-Math.floor(g.y));if(f<bf){bf=f;bi=k}}let i=open.splice(bi,1)[0];if(closed[i])continue;closed[i]=1;let x=i%N,y=i/N|0,d=Math.hypot(x-g.x,y-g.y);if(d<bestD){best=i;bestD=d}if(i===target)break;for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){let xx=x+dx,yy=y+dy,j=idx(xx,yy);if(!inside(xx,yy)||closed[j]||blocked[j]||state.explored[e.side][j]&&state.terrain[j])continue;let c=cost[i]+(state.explored[e.side][j]&&state.features?.[j]===1&&!(frostyActive()&&e.side===challengeEnemy())?1/.85:1)*(frostyActive()&&e.side===challengeSide()&&state.explored[challengeSide()][j]&&state.snow?.[j]?2:1);if(c<cost[j]){came[j]=i;cost[j]=c;open.push(j)}}}let path=[],i=best;while(i!==s&&i>=0){path.push({x:i%N+.5,y:(i/N|0)+.5});i=came[i]}return path.reverse()}
+function placementError(side,type,x,y,range=TYPES.sniper.range){
+ const t=TYPES[type];if(!t)return 'Unknown unit or building';if(t.wrathOnly&&(!wrathActive()||side!==challengeSide()))return 'Dawnwarden is available only to the challenged side in Wrath';if(!inside(x,y))return 'Outside the map';
+ const i=idx(x,y);if(!walk(x,y))return state.features?.[i]===2?'River blocks this cell — choose land or a bridge':'Mountain blocks this cell — choose open ground';
+ if(state.owner[i]!==side)return state.owner[i]>=0?'Enemy territory — capture this cell first':'Unclaimed cell — claim it before deploying';
+ const price=purchaseCost(type,range);if(!price)return 'Choose a valid Sniper range';const reasons=[];if(type==='sniper'){const land=sniperLandError(side,x,y,Number(range));if(land)reasons.push(land)}
+ if(!t.speed){let outside=0;flood(x,y,t.claim,j=>{if(state.owner[j]!==side)outside++});if(outside)reasons.push('Not enough claimed space: '+outside+' cells in the tower’s claim area are outside your territory');const blocker=state.entities.find(e=>!TYPES[e.type].speed&&dist(e,{x,y})<2);if(blocker)reasons.push('Too close to '+TYPES[blocker.type].name+' — leave at least 2 tiles between building centers')}
+ const missing=price.map((n,k)=>({name:['Gold','Wood','Stone','Iron'][k],amount:Math.max(0,Math.ceil(n-state.money[side][k]))})).filter(r=>r.amount>0);if(missing.length)reasons.push('Need '+missing.map(r=>r.amount+' more '+r.name).join(', '));
+ if(state.entities.filter(e=>e.side===side).length>=160)reasons.push('Army limit reached: 160 entities');return reasons.join(' · ');
+}
+function command(side,c){if(c.kind==='buy'&&Number.isFinite(c.x)&&Number.isFinite(c.y))c={...c,x:Math.floor(c.x)+.5,y:Math.floor(c.y)+.5};if(window.FrontierNetwork?.active){window.FrontierNetwork.send(c);return true}if(state.ended||state.spectator&&!state.botActing)return false;if(MANUAL_COMMANDS.includes(c.kind))return manualOrderCommand(side,c);if(c.kind==='research'||c.kind==='upgradeTower')return upgradeCommand(side,c);if(c.kind==='buy'&&c.count!==undefined){
+ const count=c.count,type=TYPES[c.type];
+ if(!Number.isInteger(count)||count<1||count>100||!type||(!type.speed&&count!==1))return false;
+ let purchased=0;
+ for(let n=0;n<count;n++){if(!command(side,{...c,count:undefined}))break;purchased++}
+ return purchased>0;
+ }if(c.kind==='auto'||c.kind==='hold'){for(const e of state.entities)if(e.side===side&&c.ids.includes(e.id)&&TYPES[e.type].speed){clearManualOrder(e);e.auto=c.kind==='auto';e.path=[];e.goal=null;e.order=e.auto?'auto':'hold'}return true}if(c.kind==='move'){if(!Number.isFinite(c.x)||!Number.isFinite(c.y)||c.attackMove!==undefined&&typeof c.attackMove!=='boolean')return false;for(const e of state.entities)if(e.side===side&&c.ids.includes(e.id)&&TYPES[e.type].speed){clearManualOrder(e);e.auto=false;e.attackMove=c.attackMove!==false;e.goal={x:Math.max(.5,Math.min(N-.5,c.x)),y:Math.max(.5,Math.min(N-.5,c.y))};e.path=pathfind(e,e.goal);e.order='move'}return true}
+ if(c.kind==='upgradeSniper'){
+  const e=state.entities.find(e=>e.id===c.id),range=c.range;if(!Number.isInteger(c.id)||sniperUpgradeError(side,e,range))return false;
+  const price=purchaseCost('sniper',range).map((n,k)=>n-purchaseCost('sniper',sniperRange(e))[k]);price.forEach((n,k)=>state.money[side][k]-=n);e.sniperRange=range;return true;
+ }
+ if(c.kind==='buy'){const t=TYPES[c.type],range=c.range??TYPES.sniper.range;if(!t||t.wrathOnly&&(!wrathActive()||side!==challengeSide())||t.enemyOnly&&(side===0||state.pvp)||c.type==='sniper'&&!Number.isInteger(range)||placementError(side,c.type,c.x,c.y,range))return false;const price=purchaseCost(c.type,range);price.forEach((n,k)=>state.money[side][k]-=n);const e=spawn(side,c.type,c.x,c.y);if(c.type==='sniper')e.sniperRange=range;return true}return false}
+
+function workerSource(e,x,y){const i=idx(x,y);return inside(x,y)&&state.explored[e.side][i]&&(e.type==='woodcutter'?state.features?.[i]===1:state.terrain[i]&&state.features?.[i]!==2)}
+function workerGathering(e){if(phased(e)||frostFrozen(e)||e.hp<=0||e.path.length||state.owner[idx(e.x,e.y)]!==e.side)return false;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const x=Math.floor(e.x)+dx,y=Math.floor(e.y)+dy;if(workerSource(e,x,y)&&Math.hypot(x+.5-e.x,y+.5-e.y)<=1.5)return true}return false}
+function workerOrder(e,blocked){if(workerGathering(e)){e.path=[];return}if(e.path.length&&!e.path.some(p=>blocked[idx(p.x,p.y)]))return;const choices=[];for(let i=0;i<SIZE;i++){const x=i%N,y=i/N|0;if(!workerSource(e,x,y))continue;for(const [dx,dy]of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){const a=x+dx,b=y+dy;if(inside(a,b)&&state.explored[e.side][idx(a,b)]&&!state.terrain[idx(a,b)]&&state.owner[idx(a,b)]===e.side&&!state.entities.some(u=>u.id!==e.id&&u.side===e.side&&['woodcutter','miner'].includes(u.type)&&dist(u,{x:a+.5,y:b+.5})<.7))choices.push({x:a+.5,y:b+.5})}}
+ choices.sort((a,b)=>dist(e,a)-dist(e,b));for(const target of choices.slice(0,12)){const path=pathfind(e,target,blocked);if(path.length&&dist(path[path.length-1],target)<.8){e.path=path;e.goal=target;return}}e.path=[];e.goal=null;
+}
+function autoUnits(side=0){
+ const units=state.entities.filter(e=>e.side===side&&e.auto&&TYPES[e.type].speed),visible=state.visible[side],explored=state.explored[side],blocked=side===0?(state.autoBlocked||(state.autoBlocked={} )):(state.autoBlockedRed||(state.autoBlockedRed={})),assigned=new Map();
+ for(const e of units)for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){let x=Math.floor(e.x)+dx,y=Math.floor(e.y)+dy;if(inside(x,y)&&state.terrain[idx(x,y)])blocked[idx(x,y)]=true}
+ const enemies=state.entities.filter(e=>e.side!==side&&visible[idx(e.x,e.y)]),sites=state.sites.filter(n=>visible[idx(n.x,n.y)]&&n.owner!==side),frontier=[];
+ for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){let i=idx(x,y);if(!explored[i]&&!blocked[i]&&[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>explored[idx(x+dx,y+dy)]))frontier.push({x:x+.5,y:y+.5})}
+ for(const e of units){if(e.type==='woodcutter'||e.type==='miner'){workerOrder(e,blocked);continue}
+  if(e.type==='medic'||e.type==='spawner'){const target=supportTarget(e,state.entities);if(target&&dist(e,target)>2){e.path=pathfind(e,target,blocked);e.goal={x:target.x,y:target.y};e.order='auto'}else{e.path=[];e.goal=null}continue}
+  if(e.type==='thief'){const target=enemies.find(t=>t.type==='castle')||Object.values(state.memory[side]).find(t=>t.type==='castle');if(target){if(dist(e,target)>1.5){e.path=pathfind(e,target,blocked);e.goal={x:target.x,y:target.y};e.order='auto'}else e.path=[];continue}}
+  if(e.path.length&&!e.path.some(p=>blocked[idx(p.x,p.y)])){if(e.autoSite)assigned.set(e.autoSite,(assigned.get(e.autoSite)||0)+1);continue}
+  const capture=sites.find(n=>dist(e,n)<2.2);if(capture){e.path=[];assigned.set(capture.id,(assigned.get(capture.id)||0)+1);continue}
+  let target;if(e.type!=='scout')target=enemies.filter(t=>dist(e,t)<10).sort((a,b)=>dist(e,a)-dist(e,b))[0];
+  if(!target&&e.type!=='scout')target=sites.filter(n=>(assigned.get(n.id)||0)<2).sort((a,b)=>dist(e,a)-dist(e,b))[0];
+  if(target&&sites.includes(target)){e.autoSite=target.id;assigned.set(target.id,(assigned.get(target.id)||0)+1)}else e.autoSite=null;
+  if(!target&&e.type!=='scout')target=enemies.find(t=>t.type==='castle')||Object.values(state.memory[side]).find(t=>t.type==='castle');
+  if(!target)target=frontier.filter(p=>!enemies.some(t=>dist(p,t)<attackRange(t)+2)).sort((a,b)=>(dist(e,a)+(side?1:-1)*.35*(a.x+a.y))-(dist(e,b)+(side?1:-1)*.35*(b.x+b.y)))[0];
+  if(target){e.path=pathfind(e,target,blocked);e.goal={x:target.x,y:target.y};e.order='auto'}
+ }
+}
+function supportTarget(e,entities){return entities.filter(a=>a.id!==e.id&&a.side===e.side&&a.hp>0&&TYPES[a.type].speed&&TYPES[a.type].dmg>0).sort((a,b)=>{const score=a=>dist(e,a)+(e.type==='medic'?a.hp/upgradeStats(a).hp*8:0);return score(a)-score(b)})[0]}
+function chooseTower(own,enemies,money){const count=t=>own.filter(e=>e.type===t).length,units=enemies.filter(e=>TYPES[e.type].speed),choices=[];if(units.some(e=>e.type==='thief')&&count('guard')<2)choices.push('guard');if(units.length>=5&&count('charger')<2)choices.push('charger');if(!units.length&&count('bank')<2&&money[0]>200)choices.push('bank');if(own.filter(e=>!TYPES[e.type].speed&&e.hp<upgradeStats(e).hp*.7).length>=2&&!count('beacon'))choices.push('beacon');if(units.some(e=>TYPES[e.type].range>=4)&&!count('sniper'))choices.push('sniper');if(enemies.some(e=>!TYPES[e.type].speed)&&!count('cannon'))choices.push('cannon');if(count('tower')>0&&!count('wall'))choices.push('wall');choices.push('tower');return choices.find(t=>TYPES[t].cost.every((v,k)=>v<=money[k]))||'tower'}
+function rosterPowers(dt){const existing=state.entities.slice(),slow=new Map(),healed=new Set(),drains=[0,0],goldBefore=[state.money[0][0],state.money[1][0]];
+ for(const e of existing){if(e.hp<=0||phased(e)||frostFrozen(e))continue;const t=upgradeStats(e),u=upgradeRecord(e);
+  if(e.type==='medic'||e.type==='beacon'){
+   const clean=e.type==='medic'&&u.level>=4&&u.branch===3;
+   const targets=existing.filter(a=>a.id!==e.id&&a.side===e.side&&a.hp>0&&(a.hp<upgradeStats(a).hp||clean&&(a.exposure>0||a.frozen>0))&&!healed.has(a.id)&&dist(e,a)<=t.range&&(e.type==='medic'?TYPES[a.type].speed:!TYPES[a.type].speed)).sort((a,b)=>a.hp/upgradeStats(a).hp-b.hp/upgradeStats(b).hp);
+   for(const a of targets.slice(0,t.healTargets||1)){a.hp=Math.min(upgradeStats(a).hp,a.hp+(t.healing||6)*dt*(e.type==='beacon'&&!e.supplied?.15:1));if(clean){a.exposure=0;a.cold=false;a.frozen=Math.max(0,(a.frozen||0)-dt*(u.level===5?4:2))}healed.add(a.id)}
+  }
+  if(e.type==='spawner'){const brood=broodConfig(e);e.spawnClock=(e.spawnClock||0)+dt;if(e.spawnClock+1e-9>=brood.interval){const children=existing.filter(a=>a.hp>0&&a.spawnedBy===e.id).length;if(children<brood.cap&&state.entities.filter(a=>a.side===e.side).length<160){for(let k=0;k<12;k++){const angle=k*Math.PI/6,x=e.x+Math.cos(angle)*1.3,y=e.y+Math.sin(angle)*1.3;if(walk(x,y)&&state.owner[idx(x,y)]===e.side){const child=spawn(e.side,brood.type,x,y);child.spawnedBy=e.id;child.broodVariant=brood.variant;child.hp=upgradeStats(child).hp;child.auto=true;child.order='auto';e.spawnClock=0;break}}}else e.spawnClock=brood.interval}}
+ }
+ for(const a of existing){if(a.hp<=0||!TYPES[a.type].speed)continue;let strength=0;for(const e of existing.filter(e=>e.hp>0&&e.side!==a.side&&e.type==='charger'&&state.visible[e.side][idx(a.x,a.y)]&&dist(e,a)<=attackRange(e))){const u=upgradeRecord(e),stats=upgradeStats(e),supplied=e.supplied?1:.15;drains[a.side]+=(stats.drain||2.4)*supplied*dt;if(!(u.level>=4&&u.branch===3))strength=Math.max(strength,(stats.slow||.5)*supplied)}if(strength)slow.set(a.id,1-strength);if(a.slowUntil>state.time)slow.set(a.id,Math.min(slow.get(a.id)||1,a.upgradeSlow||.7));if(a.moveAura)slow.set(a.id,(slow.get(a.id)||1)*(1+a.moveAura))}
+ for(const e of existing)if(e.hp>0&&!phased(e)&&e.type==='thief'){const castle=existing.find(a=>a.hp>0&&a.side!==e.side&&a.type==='castle'&&state.visible[e.side][idx(a.x,a.y)]&&dist(e,a)<=attackRange(e));if(castle){let vault=0;for(const bank of existing.filter(a=>a.side===castle.side&&a.type==='bank'&&a.hp>0&&a.supplied&&dist(a,castle)<=9)){const u=upgradeRecord(bank);if(u.level>=4&&u.branch===1)vault=Math.max(vault,u.level===5?.4:.2)}drains[castle.side]+=(upgradeStats(e).theft||6)*dt*(1-vault)}}
+ const taken=drains.map((amount,side)=>Math.min(goldBefore[side],amount));for(let side=0;side<2;side++)state.money[side][0]=goldBefore[side]-taken[side]+taken[1-side];return slow;
+}
+function incomes(side){const out=[3,0,0,0];for(const e of state.entities)if(e.side===side&&['woodcutter','miner'].includes(e.type)&&workerGathering(e)){if(e.type==='woodcutter')out[1]+=upgradeStats(e).gatherWood||.7;else{out[2]+=upgradeStats(e).gatherStone||.5;out[3]+=upgradeStats(e).gatherIron||.25}}const rates=bankRates(side);for(const e of state.entities)if(e.side===side&&e.type==='bank'&&e.hp>0&&e.supplied){const u=upgradeRecord(e);let rate=rates.get(e.id)||0;if(u.level>=4&&u.branch===3)rate=Math.min(3,rate+(u.level===5?1:.5));if(u.level>=4&&u.branch===2){out[1]+=rate*.25;rate*=.75}out[0]+=rate};for(const n of state.sites)if(n.owner===side)out[n.type]+=n.type===0?2:1.5;return out}
+function event(msg){state.events.unshift(msg);state.events=state.events.slice(0,4)}
+
+// Presentation-only events. Damage and reloads still resolve in the original combat step.
+function recordCombatVisual(attacker,target){
+ const type=TYPES[attacker.type];if(!type.dmg||attackRange(attacker)<2.5)return;
+ const kind=attacker.type==='sniper'?'sniper':['cannon','cannoneer','siege','godCannoneer'].includes(attacker.type)?'blast':attacker.type==='mage'?'magic':'arrow';
+ const list=state.combatVisuals||(state.combatVisuals=[]);state.visualSerial=(state.visualSerial||0)+1;
+ list.push({id:state.visualSerial,at:state.time,side:attacker.side,kind,from:{x:attacker.x,y:attacker.y},to:{x:target.x,y:target.y},radius:type.splash||.55});
+ if(list.length>96)list.splice(0,list.length-96);
+}
+
+function tick(dt){if(state.ended)return;state.time+=dt;if(state.combatVisuals)state.combatVisuals=state.combatVisuals.filter(effect=>state.time-effect.at<=1.5);wrathTick();upgradeAbilityTick(dt);frostTick(dt);state.autoClock=(state.autoClock||0)+dt;if(state.autoClock>=1){state.autoClock=0;if(!state.spectator){autoUnits();if(state.pvp)autoUnits(1)}}for(let side=0;side<2;side++){const cfg=botDifficulty(side),isBot=!state.pvp&&(state.spectator||side===1);incomes(side).forEach((v,k)=>state.money[side][k]+=v*dt*(isBot?(k===0?(cfg.goldIncome??cfg.income):cfg.income):1))}
+ manualOrdersTick();const slow=rosterPowers(dt);const all=state.entities,hits=new Map(),frostHits=[],positions=new Map(all.map(e=>[e.id,{x:e.x,y:e.y}])),combatDistance=(a,b)=>dist(positions.get(a.id),positions.get(b.id));for(const e of all){if(e.hp<=0||frostFrozen(e))continue;const t=upgradeStats(e);e.cool-=dt;let enemies=all.filter(o=>acceptsManualTarget(e,o)&&!phased(e)&&!phased(o)&&o.hp>0&&o.side!==e.side&&state.visible[e.side][idx(o.x,o.y)]&&combatDistance(e,o)<=attackRange(e)&&(e.type!=='sniper'||TYPES[o.type].speed));if(t.dmg&&enemies.length&&!((e.side===1||state.spectator)&&e.botRetreat)){enemies.sort((a,b)=>(e.type==='warden'?Number(b.type==='godEmissary')-Number(a.type==='godEmissary'):0)||(e.type==='sniper'&&upgradeRecord(e).level>=4&&upgradeRecord(e).branch===2?Number(['medic','banner','spawner','woodcutter','miner','thief'].includes(b.type))-Number(['medic','banner','spawner','woodcutter','miner','thief'].includes(a.type)):0)||(e.type==='guard'?Number(b.type==='thief')-Number(a.type==='thief'):0)||(e.type==='siege'||e.type==='cannon'?Number(!!TYPES[a.type].speed)-Number(!!TYPES[b.type].speed):0)||combatDistance(e,a)-combatDistance(e,b));if(e.cool<=0){let o=enemies[0],damage=t.dmg*(t.speed||e.supplied?1:.15);if(e.type==='siege'&&!TYPES[o.type].speed)damage*=2.5;if(TYPES[o.type].speed&&t.unitDamageScale)damage*=t.unitDamageScale;if(e.type==='guard'&&o.type==='thief')damage*=5;if(e.type==='castle'&&o.type==='thief')damage*=2;if(e.type==='sniper'&&combatDistance(e,o)<3)damage*=.25;if(t.contactDps)damage=t.contactDps*dt;if(t.instantKill)damage=o.type==='warden'?upgradeStats(o).hp*.99:o.hp/(upgradeStats(o).damageTaken||1);else damage=damageModifier(e,o,damage);recordCombatVisual(e,o);hits.set(o.id,(hits.get(o.id)||0)+damage);frostHits.push([e,o]);afterUpgradeHit(e,o,hits);const extra=upgradeStats(e).extraTargets||(e.type==='mage'&&upgradeRecord(e).level>=4&&upgradeRecord(e).branch===2?(upgradeRecord(e).level===5?2:1):0);if(extra)for(const other of enemies.filter(a=>a.id!==o.id).slice(0,extra)){hits.set(other.id,(hits.get(other.id)||0)+damage);recordCombatVisual(e,other);afterUpgradeHit(e,other,hits)}if(t.splash)for(const neighbor of all)if(neighbor.id!==o.id&&neighbor.hp>0&&neighbor.side!==e.side&&TYPES[neighbor.type].speed&&state.visible[e.side][idx(neighbor.x,neighbor.y)]&&combatDistance(o,neighbor)<=t.splash){hits.set(neighbor.id,(hits.get(neighbor.id)||0)+damage*t.splashScale);frostHits.push([e,neighbor])}e.cool=t.contactDps?0:t.attackInterval?e.cool+t.attackInterval:1}}else if(t.speed&&e.path.length){let p=e.path[0];if(!walk(p.x,p.y)){if(['focus','route','move'].includes(e.order)&&!e.auto){(e.orderBlocked||(e.orderBlocked={}))[idx(p.x,p.y)]=true;e.path=e.goal?pathfind(e,e.goal,e.orderBlocked):[];continue}if(!state.pvp&&(e.side===1||state.spectator)){const brain=state.spectator?(state.botStates[e.side]||(state.botStates[e.side]={})):state;(brain.botBlocked||(brain.botBlocked={}))[idx(p.x,p.y)]=true;e.path=[]}else if(e.auto){(e.side===0?(state.autoBlocked||(state.autoBlocked={})):(state.autoBlockedRed||(state.autoBlockedRed={})))[idx(p.x,p.y)]=true;e.path=[]}else e.path=e.goal?pathfind(e,e.goal):[];continue}let d=dist(e,p),step=t.speed*dt*(slow.get(e.id)||1)*frostMove(e);if(d<=step){e.x=p.x;e.y=p.y;e.path.shift()}else{e.x+=(p.x-e.x)/d*step;e.y+=(p.y-e.y)/d*step}}
+ }
+ for(const [attacker,target]of frostHits)frostHit(attacker,target);
+ for(const e of all)applyUpgradeDamage(e,hits.get(e.id)||0);
+ for(const n of state.sites){let near=all.filter(e=>e.hp>0&&!phased(e)&&TYPES[e.type].speed&&dist(e,n)<2.2),sides=new Set(near.map(e=>e.side));if(sides.size===1){let s=near[0].side;if(s!==n.owner){if(n.by!==s){n.by=s;n.capture=0}n.capture+=dt*Math.max(...near.map(e=>upgradeStats(e).capture||1));if(n.capture>=3){n.owner=s;n.capture=0;if(s===0){event(['Town','Lumber camp','Quarry','Iron mine'][n.type]+' captured');toast('Resource site secured')}}}else n.capture=0}else n.capture=Math.max(0,n.capture-dt)}
+ for(const e of all)if(e.hp<=0&&e.type==='castle'){state.ended=true;$('result').textContent=state.spectator?(all.filter(a=>a.type==='castle'&&a.hp>0).length===0?'Draw.':(e.side===1?'Blue':'Red')+' bot wins.'):(e.side===1?'Victory. The frontier is yours.':'Your crown has fallen.');$('resultText').textContent='Campaign time '+formatTime(state.time)+'. Start a new expedition to try another strategy.';$('ending').showModal();if(!state.spectator)try{localStorage.removeItem('frontier-v6')}catch{}}
+ state.entities=all.filter(e=>e.hp>0);if(state.ended&&!state.pvp&&!state.spectator)window.FrontierCrowns?.awardSoloVictory(state);state.worldClock+=dt;state.botClock+=dt;state.saveClock+=dt;if(state.worldClock>=.4){state.worldClock=0;recalculate()}if(state.spectator){for(let side=0;side<2;side++)state.botClocks[side]+=dt;for(const side of state.botOrder++%2?[1,0]:[0,1])if(state.botClocks[side]>botDifficulty(side).interval){state.botClocks[side]=0;bot(side)}}else if(!state.pvp&&state.botClock>botDifficulty().interval){state.botClock=0;bot()}if(state.saveClock>10){state.saveClock=0;save(false)}}
+// Shared reverse-BFS routes keep bot planning bounded, without revealing hidden terrain.
+function bot(side=1){if(![0,1].includes(side))return;if(state.spectator){state.botActing=true;try{return botPlan(side)}finally{delete state.botActing}}return botPlan(side)}
+function makeBotMatch(seed,blue='Hard',red='Brutal',gameMode='classic',options={}){
+ const levels=['Easy','Normal','Hard','Brutal','Impossible','God'];if(!levels.includes(blue)||!levels.includes(red)||!['classic','war'].includes(gameMode))throw Error('Choose standard bot difficulties and Classic or War.');
+ const stage=options.stage??'standard',challenged=options.challengeSide??0,starting=options.resources??[null,null];
+ if(!['standard','Frosty','Wrath'].includes(stage)||![0,1].includes(challenged))throw Error('Choose a valid map and challenged bot.');
+ if(!Array.isArray(starting)||starting.length!==2||starting.some(v=>v!==null&&!validSpectatorResources(v)))throw Error('Resources must be four whole numbers from 0 to 1000000000 for each bot.');
+ makeGame(seed,gameMode,'Normal');state.spectator=true;state.spectatorStage=stage;state.challengeSide=challenged;state.botDifficulties=[blue,red];state.botStates=[{},{}];state.botClocks=[0,0];state.botOrder=0;state.resourceOverrides=[false,false];state.spectatorEdits=[];
+ if(frostyActive())frostyMap();if(wrathActive())wrathTick();
+ for(const side of [0,1])if(starting[side]!==null)setSpectatorResources(side,starting[side]);
+ for(const e of state.entities)e.auto=false;recalculate();return state;
+}
+function botPlan(side=1){
+ const foe=1-side,brain=state.spectator?(state.botStates[side]||(state.botStates[side]={})):state,difficulty=state.spectator?state.botDifficulties[side]:state.difficulty,directionScore=p=>side===1?p.x+p.y:2*N-p.x-p.y;
+ if(wrathActive()&&(!state.spectator||side===challengeEnemy()))return;upgradeBotPurchases(side);
+ const godMode=difficulty==='God';
+ if(godMode&&!(state.spectator&&state.resourceOverrides?.[side]))state.money[side].fill(1e9);
+ const cfg=botDifficulty(side),own=state.entities.filter(e=>e.side===side),base=own.find(e=>e.type==='castle');if(!base)return;
+ const advanced=['Hard','Brutal','Impossible','God'].includes(difficulty);
+ const army=own.filter(e=>TYPES[e.type].speed),known=state.explored[side],seen=state.visible[side],enemies=state.entities.filter(e=>e.side===foe&&seen[idx(e.x,e.y)]);
+ // Learn obstacles only at physical contact. Mountain tiles are never marked explored
+ // by the existing visibility rules, so the bot must remember failed approaches itself.
+ const blocked=brain.botBlocked||(brain.botBlocked={});for(const e of army)for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){let x=Math.floor(e.x)+dx,y=Math.floor(e.y)+dy;if(inside(x,y)&&state.terrain[idx(x,y)])blocked[idx(x,y)]=true}
+ const castle=enemies.find(e=>e.type==='castle')||Object.values(state.memory[side]).find(e=>e.type==='castle');
+ // Remember sites as last observed, rather than reading ownership behind enemy fog.
+ const siteMemory=brain.botSiteMemory||(brain.botSiteMemory={});for(const n of state.sites)if(seen[idx(n.x,n.y)]||n.owner===side)siteMemory[n.id]={...n};
+ const sites=Object.values(siteMemory).filter(n=>n.owner!==side),fields=new Map(),assigned=new Map();
+ const strength=e=>{const t=upgradeStats(e);return e.hp/t.hp*(t.dmg*(e.type==='siege'?1.6:1)+e.hp*.08)*(t.speed||e.supplied?1:.15)};
+ const friendlySites=state.sites.filter(n=>n.owner===side),assets=[base,...friendlySites];
+ const pressure=p=>enemies.reduce((v,e)=>v+(dist(e,p)<attackRange(e)+5?strength(e):0),0);
+ const income=incomes(side),need=income.map((v,k)=>1+Math.max(0,(k===0?150:80)-state.money[side][k])/80+1/(v+1));
+ const siteScore=(e,n)=>dist(e,n)/(need[n.type]*(n.owner===foe?1.2:1)*(advanced&&n.type===0?1.8:1))+pressure(n)*1.5;
+ function field(target){const key=idx(target.x,target.y);if(fields.has(key))return fields.get(key);const d=new Int16Array(SIZE).fill(-1),queue=new Int32Array(SIZE);let head=0,tail=0;if(!inside(target.x,target.y)||blocked[key]||known[key]&&state.terrain[key])return null;d[key]=0;queue[tail++]=key;while(head<tail){let i=queue[head++],x=i%N,y=i/N|0;for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){let a=x+dx,b=y+dy,j=idx(a,b);if(inside(a,b)&&d[j]<0&&!blocked[j]&&!(known[j]&&state.terrain[j])){d[j]=d[i]+1;queue[tail++]=j}}}fields.set(key,d);return d}
+ function order(e,target){if(!target)return;const d=field(target);let i=idx(e.x,e.y);if(!d||d[i]<0)return;let path=[];while(d[i]>0&&path.length<SIZE){let x=i%N,y=i/N|0,next=-1;for(const [dx,dy]of (side===1?[[-1,0],[0,-1],[1,0],[0,1]]:[[1,0],[0,1],[-1,0],[0,-1]])){let a=x+dx,b=y+dy,j=idx(a,b);if(inside(a,b)&&d[j]===d[i]-1){next=j;break}}if(next<0)break;i=next;path.push({x:i%N+.5,y:(i/N|0)+.5})}e.goal={x:target.x,y:target.y};e.path=path;e.order='move'}
+ const danger=enemies.filter(e=>assets.some(a=>dist(e,a)<(a===base?22:8))).sort((a,b)=>(dist(a,base)<22?-1000:0)+dist(a,base)-(dist(b,base)<22?-1000:0)-dist(b,base));
+ // Scouts spread across frontier tiles; prefer progress toward the opposing corner.
+ const frontier=[];for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){let i=idx(x,y);if(!known[i]&&!blocked[i]&&[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>known[idx(x+dx,y+dy)]))frontier.push({x:x+.5,y:y+.5})}
+ const explorers=army.filter(e=>e.type==='scout').slice(0,cfg.scouts),explorerIds=new Set(explorers.map(e=>e.id));let frontierUsed=[];
+ for(const e of explorers){const threat=enemies.find(t=>dist(e,t)<attackRange(t)+4);e.botRetreat=!!threat;if(threat){const d=Math.max(.1,dist(e,threat)),away={x:Math.max(.5,Math.min(N-.5,e.x+(e.x-threat.x)/d*9)),y:Math.max(.5,Math.min(N-.5,e.y+(e.y-threat.y)/d*9))};order(e,!blocked[idx(away.x,away.y)]?away:assets.slice().sort((a,b)=>(dist(e,a)+pressure(a)*3)-(dist(e,b)+pressure(b)*3))[0]);continue}if(e.path.length>2&&!e.path.some(p=>blocked[idx(p.x,p.y)]))continue;let target=frontier.filter(p=>frontierUsed.every(q=>dist(p,q)>12)).sort((a,b)=>(dist(e,a)+.4*directionScore(a)+pressure(a)*3)-(dist(e,b)+.4*directionScore(b)+pressure(b)*3))[0];if(target){frontierUsed.push(target);order(e,target)}}
+ const force=army.filter(e=>!explorerIds.has(e.id));
+ const plan=brain.botPlan||(brain.botPlan={attacking:false});
+ if(!castle||force.length<Math.ceil(cfg.attack*.55))plan.attacking=false;
+ let rally=force.length?{x:force.map(e=>e.x).sort((a,b)=>a-b)[force.length>>1],y:force.map(e=>e.y).sort((a,b)=>a-b)[force.length>>1]}:base;
+ if(blocked[idx(rally.x,rally.y)]||!known[idx(rally.x,rally.y)])rally=force[0]||base;
+ const grouped=force.filter(e=>dist(e,rally)<14).length>=Math.ceil(force.length*.6);
+ if(castle&&force.length>=cfg.attack&&grouped)plan.attacking=true;
+ const attacking=!!castle&&plan.attacking,assembling=!!castle&&!attacking&&force.length>=cfg.attack;
+ const averagePower=force.reduce((v,e)=>v+strength(e),0)/Math.max(1,force.length),defenseCount=danger.length?Math.max(cfg.reserve,Math.ceil(danger.reduce((v,e)=>v+strength(e),0)*1.3/Math.max(1,averagePower))):cfg.reserve;
+ const defenders=force.slice().sort((a,b)=>dist(a,danger[0]||base)-dist(b,danger[0]||base)).slice(0,defenseCount);const defending=new Set(defenders.map(e=>e.id));
+ for(const e of force){
+  if(e.type==='medic'||e.type==='spawner'){e.botRetreat=false;const target=supportTarget(e,army);if(target&&dist(e,target)>2)order(e,target);else e.path=[];continue}
+  if(e.type==='thief'&&castle){e.botRetreat=false;order(e,castle);continue}
+  const localEnemies=enemies.filter(t=>dist(e,t)<10),localFriends=army.filter(t=>dist(e,t)<10),enemyPower=localEnemies.reduce((v,t)=>v+strength(t),0),friendPower=localFriends.reduce((v,t)=>v+strength(t),0);
+  e.botRetreat=e.hp<upgradeStats(e).hp*.35&&enemyPower>friendPower*1.25;
+  if(e.botRetreat){order(e,assets.slice().sort((a,b)=>(dist(e,a)+pressure(a)*3)-(dist(e,b)+pressure(b)*3))[0]);continue}
+  if(danger.length&&defending.has(e.id)){order(e,danger[0]);continue}
+  const nearby=localEnemies.sort((a,b)=>{const priority=t=>(e.type==='siege'&&!TYPES[t.type].speed?-12:0)+(TYPES[t.type].speed&&t.type==='siege'?-8:0)+t.hp/upgradeStats(t).hp*3+dist(e,t);return priority(a)-priority(b)})[0];
+  if(nearby&&(!attacking||nearby.type==='castle'||TYPES[nearby.type].speed)){if(TYPES[e.type].range>=4&&TYPES[nearby.type].range<3){const d=dist(e,nearby),reach=TYPES[e.type].range-.5;if(d<reach&&d>.1){const p={x:nearby.x+(e.x-nearby.x)/d*reach,y:nearby.y+(e.y-nearby.y)/d*reach};if(inside(p.x,p.y)&&!blocked[idx(p.x,p.y)]){e.botRetreat=true;order(e,p);continue}}}order(e,nearby);continue}
+  if(assembling&&!defending.has(e.id)){order(e,rally);continue}
+  if(attacking&&!defending.has(e.id)){order(e,castle);continue}
+  // Remain on a capture point until ownership actually changes.
+  const capturing=sites.find(n=>dist(e,n)<2.2);if(capturing){assigned.set(capturing.id,(assigned.get(capturing.id)||0)+1);continue}
+  const target=sites.filter(n=>(assigned.get(n.id)||0)<2&&pressure(n)<Math.max(20,friendPower)).sort((a,b)=>siteScore(e,a)-siteScore(e,b))[0];
+  if(target){assigned.set(target.id,(assigned.get(target.id)||0)+1);order(e,target)}
+  else if(!e.path.length){const p=frontier.slice().sort((a,b)=>(dist(e,a)+.3*directionScore(a))-(dist(e,b)+.3*directionScore(b)))[0];if(p)order(e,p)}
+ }
+ // Expand income with two Banks, then reinforce with Soldiers and Archers.
+ const anchors=assets;
+ const bankCount=state.entities.filter(e=>e.side===side&&e.type==='bank').length;
+ if(!godMode&&army.length>=6&&bankCount<2){
+  if(TYPES.bank.cost.every((v,k)=>v<=state.money[side][k])){
+   let built=false;
+   for(let r=3;r<=8&&!built;r++)for(let j=0;j<16&&!built;j++){
+    const angle=j*Math.PI/8;
+    built=command(side,{kind:'buy',type:'bank',x:base.x+Math.cos(angle)*r*(side===1?1:-1),y:base.y+Math.sin(angle)*r*(side===1?1:-1)});
+   }
+  }
+  // Keep defending and moving while reserving the next Bank's budget.
+  return;
+ }
+ for(let n=0;n<cfg.batch;n++){
+  const current=state.entities.filter(e=>e.side===side&&TYPES[e.type].speed);
+  if(current.length>=100)break;
+  const soldiers=current.filter(e=>e.type==='soldier').length,archers=current.filter(e=>e.type==='archer').length;
+  const godRoster=['knight','cannoneer','rider'];
+  const needWarden=wrathActive()&&side===challengeSide()&&current.filter(e=>e.type==='warden').length<2;const preference=needWarden?['warden']:godMode?[godRoster[(brain.godPurchaseCount||0)%godRoster.length]]:archers*3<soldiers*4?['archer','soldier']:['soldier','archer'];
+  let bought=false;
+  for(const type of preference){
+   if(TYPES[type].cost.some((v,k)=>v>state.money[side][k]))continue;
+   const target=danger[0]||castle;
+   const anchor=anchors.slice().sort((a,b)=>{const score=p=>pressure(p)*4+(target?dist(p,target):directionScore(p));return score(a)-score(b)})[0];
+   const forward=current.filter(e=>e.type!=='scout'&&e.hp>upgradeStats(e).hp*.5).sort((a,b)=>dist(a,target||anchor)-dist(b,target||anchor))[0];
+   const deploy=forward&&pressure(forward)<current.reduce((v,e)=>v+(dist(e,forward)<8?strength(e):0),0)?forward:anchor;
+   for(let j=0;j<12;j++){const angle=j*2.4,x=deploy.x+Math.cos(angle)*(1+j%3)*(side===1?1:-1),y=deploy.y+Math.sin(angle)*(1+j%3)*(side===1?1:-1);if(command(side,{kind:'buy',type,x,y})){bought=true;break}}
+   if(bought){if(godMode)brain.godPurchaseCount=(brain.godPurchaseCount||0)+1;break;}
+  }
+  if(!bought)break;
+ }
+
+}
+function formatTime(t){return String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')}
+function save(manual=true){if(state.pvp||state.spectator)return;try{localStorage.setItem('frontier-v6',JSON.stringify({state,nextId,cam}));if(manual)toast('Campaign saved on this browser')}catch{if(manual)toast('Browser storage unavailable')}}
+function load(){try{let data=JSON.parse(localStorage.getItem('frontier-v6'));if(!data||data.state.version!==1)return false;const size=data.state.mapSize||Math.sqrt(data.state.terrain.length);if(![50,96,128].includes(size))return false;N=size;SIZE=N*N;drawMini.tmp=null;state=data.state;state.gameMode=state.gameMode==='war'?'war':'classic';nextId=data.nextId;cam=data.cam;recalculate();return true}catch{return false}}
+function toast(msg){$('toast').textContent=msg;$('toast').style.opacity=1;toastUntil=performance.now()+2600}
+
+function wrathActive(){return (state?.difficulty==='Wrath'||state?.spectator&&state.spectatorStage==='Wrath')&&!state.pvp}
+function wrathTick(){
+ if(!wrathActive())return;
+ const castle=state.entities.find(e=>e.side===challengeSide()&&e.type==='castle');
+ const base=state.entities.find(e=>e.side===challengeEnemy()&&e.type==='castle');
+ if(!castle||!base)return;
+ const wrath=state.wrath||(state.wrath={wave:0,nextAt:10+rng(state.seed^971)()*5,timingVersion:2});
+ if(!(state.spectator&&state.resourceOverrides?.[challengeSide()]))state.money[challengeSide()].fill(1e9);
+ if(!wrath.timingVersion){wrath.nextAt=Math.min(wrath.nextAt,state.time+10);wrath.timingVersion=2}
+ wrathGuards(wrath,base);
+ wrathPlague(wrath);
+ const troops=state.entities.filter(e=>e.side===challengeEnemy()&&e.hp>0&&TYPES[e.type].divine);
+ if(state.time>=wrath.nextAt){
+  const random=rng(state.seed+wrath.wave*7919+163);
+  const type=['godEmissary','godSoldier','godKnight'][wrath.wave%3];
+  const escorts=type==='godKnight'?['godCannoneer',...(wrath.wave===2||random()<.5?['godArcher']:[])]:[];
+  const count=type==='godSoldier'?30:1;
+  const emissaries=troops.filter(e=>e.type==='godEmissary');
+  const anchor=emissaries.sort((a,b)=>dist(a,castle)-dist(b,castle))[0]||base;
+  const cells=[];
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(walk(x,y)&&dist({x:x+.5,y:y+.5},anchor)<5)cells.push({x:x+.5,y:y+.5});
+  if(cells.length&&state.entities.filter(e=>e.side===challengeEnemy()).length+count+escorts.length<=160){
+cells.sort((a,b)=>dist(a,anchor)-dist(b,anchor));
+   let formation=type==='godSoldier'?[]:[cells[0]];
+   if(type==='godSoldier'){
+    const origins=[];
+    for(let y=0;y<=N-6;y++)for(let x=0;x<=N-5;x++)origins.push({x,y});
+    origins.sort((a,b)=>dist({x:a.x+2.5,y:a.y+3},anchor)-dist({x:b.x+2.5,y:b.y+3},anchor));
+    for(const origin of origins){
+     const grid=[];
+     for(let row=0;row<6;row++)for(let column=0;column<5;column++){
+      const x=origin.x+column+.5,y=origin.y+row+.5;
+      if(walk(x,y)&&!state.entities.some(e=>e.hp>0&&Math.floor(e.x)===Math.floor(x)&&Math.floor(e.y)===Math.floor(y)))grid.push({x,y});
+     }
+     if(grid.length===30){formation=grid;break}
+    }
+   }
+   if(formation.length===count){
+    for(const cell of formation)spawn(challengeEnemy(),type,cell.x,cell.y);
+    for(const escort of escorts){const cell=formation[0];spawn(challengeEnemy(),escort,cell.x,cell.y)}
+    event(type==='godSoldier'?'Thirty Soldiers of the God enter the darkness.':TYPES[type].name+' enters the darkness.');
+   }
+  }
+  wrath.wave++;wrath.nextAt=state.time+8+random()*4;
+ }
+ const distance=new Int16Array(SIZE).fill(-1),queue=[idx(castle.x,castle.y)];
+ distance[queue[0]]=0;
+ for(let n=0;n<queue.length;n++){const i=queue[n],x=i%N,y=i/N|0;for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){const a=x+dx,b=y+dy,j=idx(a,b);if(walk(a,b)&&distance[j]<0){distance[j]=distance[i]+1;queue.push(j)}}}
+ for(const unit of state.entities.filter(e=>e.side===challengeEnemy()&&e.hp>0&&TYPES[e.type].divine&&e.type!=='godGuard')){
+  if(unit.type==='godEmissary'){
+   const claims=state.wrathClaims||(state.wrathClaims={});
+   flood(unit.x,unit.y,TYPES[unit.type].claim,i=>{claims[i]=1;if(state.wrathReclaimed)delete state.wrathReclaimed[i]});
+  }
+  if(unit.type==='godEmissary'){
+   const decoy=state.entities.filter(e=>e.side===challengeSide()&&TYPES[e.type].speed>0&&e.hp>0&&dist(unit,e)<=8).sort((a,b)=>dist(unit,a)-dist(unit,b)||a.id-b.id)[0];
+   if(decoy){
+    unit.wrathLured=true;
+    if(dist(unit,decoy)<=TYPES.godEmissary.range){unit.path=[];unit.goal={x:decoy.x,y:decoy.y};continue}
+    if(!unit.path.length||state.time>=(unit.wrathLureAt||0)){unit.goal={x:decoy.x,y:decoy.y};unit.path=pathfind(unit,unit.goal);unit.wrathLureAt=state.time+.5}
+    continue;
+   }
+   if(unit.wrathLured){unit.path=[];unit.wrathLured=false}
+  }
+  if(unit.path.length)continue;
+  let i=idx(unit.x,unit.y);const path=[];
+  while(distance[i]>0){const x=i%N,y=i/N|0;let next=-1;for(const [dx,dy]of [[-1,0],[0,-1],[1,0],[0,1]]){const a=x+dx,b=y+dy,j=idx(a,b);if(inside(a,b)&&distance[j]===distance[i]-1){next=j;break}}if(next<0)break;i=next;path.push({x:i%N+.5,y:(i/N|0)+.5})}
+  unit.path=path;unit.goal={x:castle.x,y:castle.y};unit.order='move';
+ }
+}
+
+
+function wrathGuards(wrath,base){
+ const offsets=[[-3,-3],[-3,3],[3,-3],[3,3]];
+ const respawns=wrath.guardRespawns||(wrath.guardRespawns={});
+ offsets.forEach(([dx,dy],slot)=>{
+  const home={x:base.x+dx,y:base.y+dy};
+  let guard=state.entities.find(e=>e.type==='godGuard'&&e.side===challengeEnemy()&&e.guardSlot===slot&&e.hp>0);
+  if(!guard){
+   if(respawns[slot]===undefined)respawns[slot]=wrath.guardsInitialized?state.time+3:state.time;
+   if(state.time<respawns[slot]||!walk(home.x,home.y))return;
+   guard=spawn(challengeEnemy(),'godGuard',home.x,home.y);guard.guardSlot=slot;delete respawns[slot];
+  }
+  const target=state.entities.filter(e=>e.side===challengeSide()&&e.hp>0&&dist(e,guard)<=5).sort((a,b)=>dist(a,guard)-dist(b,guard))[0];
+  const destination=target||home;
+  if(!target&&dist(guard,home)<.2){guard.path=[];guard.goal=null;return}
+  if(state.time>=(guard.guardOrderAt||0)){
+   guard.goal={x:destination.x,y:destination.y};guard.path=pathfind(guard,guard.goal);guard.guardOrderAt=state.time+.5;
+  }
+ });
+ wrath.guardsInitialized=true;
+}
+function wrathPlague(wrath){
+ const second=Math.floor(state.time);
+ if(wrath.plagueSecond===undefined)wrath.plagueSecond=second;
+ while(wrath.plagueSecond<second){
+  wrath.plagueSecond++;
+  const random=rng(state.seed+wrath.plagueSecond*104729+701);
+  const soldiers=state.entities.filter(e=>e.side===challengeSide()&&e.hp>0&&TYPES[e.type].speed>0).sort((a,b)=>a.id-b.id);
+  const infected=soldiers.filter(()=>random()<.01);
+  const affected=new Set();
+  for(const source of infected)for(const soldier of soldiers)if(dist(source,soldier)<=5)affected.add(soldier);
+  for(const soldier of affected)soldier.hp=Math.max(0,soldier.hp-upgradeStats(soldier).hp*.34);
+  if(infected.length)event('Plague strikes your units within five tiles of an outbreak.');
+ }
+}
+
+const canvas=$('map'),ctx=canvas.getContext('2d'),mini=$('mini'),mc=mini.getContext('2d');let width=1,height=1,dpr=1;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);width=canvas.clientWidth;height=canvas.clientHeight;canvas.width=width*dpr;canvas.height=height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}new ResizeObserver(resize).observe(canvas);
+function screen(x,y){return{x:(x-cam.x)*cam.z+width/2,y:(y-cam.y)*cam.z+height/2}}function world(x,y){return{x:(x-width/2)/cam.z+cam.x,y:(y-height/2)/cam.z+cam.y}}
+
+function spectatorObservation(){
+ const side=state.spectator&&$('spectatorView').value==='red'?1:0;
+ if(state.spectator&&$('spectatorView').value==='all'){if(!spectatorObservation.full||spectatorObservation.full.length!==SIZE)spectatorObservation.full=Array(SIZE).fill(1);return {side,vis:spectatorObservation.full,exp:spectatorObservation.full}}
+ return {side,vis:state.visible[side],exp:state.explored[side]};
+}
+function spectatorUI(){
+ const active=!!state.spectator;$('spectatorPanel').hidden=!active;
+ for(const id of ['catalog','selection','autoOrder','holdOrder','units','buildings','select','deployCount','setDeployCount'])$(id).hidden=active;
+ if($('deployCount').parentElement)$('deployCount').parentElement.hidden=active;
+ for(const id of ['save','online'])$(id).disabled=active||!!state.pvp;
+ if(!active)return;
+ $('spectatorTitle').textContent=state.botDifficulties[0]+' (Blue) vs '+state.botDifficulties[1]+' (Red)';$('spectatorStageInfo').textContent=state.spectatorStage&&state.spectatorStage!=='standard'?(state.spectatorStage==='Frosty'?'Exclusive: Frosty Mountains':'Exclusive: The Wrath of the God')+' · '+(challengeSide()===0?'Blue':'Red')+' faces the challenge':'Standard map';$('editBotResources').disabled=state.ended;
+ for(const side of [0,1]){
+  const own=state.entities.filter(e=>e.side===side),base=own.find(e=>e.type==='castle'),cfg=botDifficulty(side);
+  $('spectatorStats'+side).textContent=(side===0?'Blue':'Red')+' · '+state.botDifficulties[side]+'\nCastle '+Math.ceil(Math.max(0,base?.hp||0))+' / '+TYPES.castle.hp+' HP · '+own.filter(e=>TYPES[e.type].speed).length+' troops\n'+state.sites.filter(n=>n.owner===side).length+' sites · '+Math.round(state.owner.filter(n=>n===side).length/SIZE*100)+'% territory\n'+RES.map((r,k)=>r+': '+Math.floor(state.money[side][k])).join(' · ')+'\nGold income ×'+(cfg.goldIncome??cfg.income).toFixed(2)+' · other resources ×'+cfg.income.toFixed(2)+' · planning every '+cfg.interval.toFixed(2)+'s'+(state.resourceOverrides?.[side]?'\nCustom resources · automatic refills off':'')+(wrathActive()&&side===challengeEnemy()?'\nDivine wave controller · normal purchasing disabled':'');
+ }
+ $('status').textContent='SPECTATING · '+state.gameMode.toUpperCase();
+}
+let spectatorWasPaused=true;
+function openSpectatorSetup(){if(window.FrontierNetwork?.active)return;const war=$('spectatorMode').querySelector?.('option[value="war"]');if(war){war.disabled=!window.FrontierCrowns?.hasUnlock('war');if(war.disabled&&$('spectatorMode').value==='war')$('spectatorMode').value='classic'}syncSpectatorStage();spectatorWasPaused=paused;paused=true;$('spectatorSetup').showModal();ui()}
+function startSpectator(){
+ if(window.FrontierNetwork?.active)return;
+ if($('spectatorMode').value==='war'&&!window.FrontierCrowns?.hasUnlock('war')){toast('Unlock War in the Crown Shop first.');return}
+ if(started&&!state.spectator&&!state.ended)save(false);
+ const raw=$('spectatorSeed').value.trim(),seed=raw===''?Date.now()>>>0:Number(raw);
+ if(!Number.isInteger(seed)||seed<0||seed>4294967295){$('spectatorMessage').textContent='Map seed must be a whole number from 0 to 4294967295.';return}
+ try{const stage=$('spectatorStage').value;if(stage!=='standard'&&$('spectatorStage').querySelector?.('option[value="'+stage+'"]')?.disabled)throw Error('Enable this stage in the admin panel first.');makeBotMatch(seed,$('spectatorBlue').value,$('spectatorRed').value,$('spectatorMode').value,{stage,challengeSide:Number($('spectatorChallengeSide').value),resources:[0,1].map(side=>$('customStart'+side).checked?RES.map((_,k)=>Number($('startResource'+side+k).value)):null)})}catch(e){$('spectatorMessage').textContent=e.message;return}
+ started=true;paused=false;acc=0;selected.clear();mode=null;cam={x:N/2,y:N/2,z:Math.max(5,Math.min(14,Math.min(width,height)/N*.9))};
+ $('spectatorView').value='all';$('crownReward').textContent='Spectator matches do not award Crowns.';$('retryCrownReward').hidden=true;$('spectatorSetup').close();$('intro').close();$('ending').close();$('spectatorMessage').textContent='';catalog();ui();toast('Both bots control their own armies. Drag or use the minimap to explore.');
+}
+
+function syncSpectatorStage(){const select=$('spectatorStage');const chosen=select.querySelector?.('option:checked');if(chosen?.disabled)select.value='standard';$('spectatorChallengeLabel').hidden=select.value==='standard';$('spectatorStageNote').textContent=select.value==='Wrath'?'Wrath keeps its original divine waves, permanent claims, Plague and unlimited challenged-side budget. The opposing side uses waves instead of normal bot purchases. Custom resources disable automatic refills but do not change free wave spawns.':select.value==='Frosty'?'Both bots play normally. The challenged bot faces snow slowdown, coldness and freezing attacks; the other bot is cold-immune. Existing Frosty enemies are unchanged.':'Both bots play normally on the standard map.'}
+$('spectatorStage').onchange=syncSpectatorStage;
+for(const side of [0,1])$('customStart'+side).onchange=()=>{for(let k=0;k<4;k++)$('startResource'+side+k).disabled=!$('customStart'+side).checked};
+let resourceWasPaused=true;
+function fillResourceEditor(){const side=Number($('resourceEditSide').value);for(let k=0;k<4;k++)$('editResource'+k).value=$('resourceEditOperation').value==='add'?0:Math.floor(state.money[side][k]);$('resourceEditMessage').textContent='';$('restoreBotResources').disabled=!state.resourceOverrides?.[side]}
+$('editBotResources').onclick=()=>{if(!state.spectator||state.ended)return;resourceWasPaused=paused;paused=true;$('resourceEditSide').value='0';$('resourceEditOperation').value='set';fillResourceEditor();$('spectatorResourceEditor').showModal();ui()};
+$('resourceEditSide').onchange=$('resourceEditOperation').onchange=fillResourceEditor;
+function closeResourceEditor(){$('spectatorResourceEditor').close();paused=resourceWasPaused;ui()}
+$('cancelBotResources').onclick=closeResourceEditor;$('spectatorResourceEditor').addEventListener('cancel',()=>{paused=resourceWasPaused;ui()});
+$('applyBotResources').onclick=()=>{const values=RES.map((_,k)=>Number($('editResource'+k).value));if(!setSpectatorResources(Number($('resourceEditSide').value),values,$('resourceEditOperation').value)){$('resourceEditMessage').textContent='Use four whole numbers from 0 to 1000000000. Resulting balances must stay within that range. Changes are only allowed during a spectator match.';return}closeResourceEditor()};
+$('restoreBotResources').onclick=()=>{if(restoreSpectatorResources(Number($('resourceEditSide').value))){$('restoreBotResources').disabled=true;$('resourceEditMessage').textContent='Automatic rules restored. Infinite refills, where applicable, resume when the match runs.';ui()}};
+
+$('watchBots').onclick=openSpectatorSetup;$('newBotMatch').onclick=openSpectatorSetup;$('startSpectator').onclick=startSpectator;
+$('cancelSpectator').onclick=()=>{$('spectatorSetup').close();paused=spectatorWasPaused;ui()};
+$('spectatorSetup').addEventListener('cancel',()=>{paused=spectatorWasPaused;ui()});
+for(const side of [0,1])$('focusBot'+side).onclick=()=>{const base=state.entities.find(e=>e.side===side&&e.type==='castle');if(base){cam.x=base.x;cam.y=base.y}};
+
+
+const visualClock={time:-1,seed:null,stamp:0};
+function combatVisualTime(){
+ const real=performance.now();if(visualClock.time!==state.time||visualClock.seed!==state.seed){visualClock.time=state.time;visualClock.seed=state.seed;visualClock.stamp=real}
+ return state.time+(paused?0:Math.min(state.pvp?.5:.1,Math.max(0,real-visualClock.stamp)/1000*(state.pvp?1:soloSpeed)));
+}
+function drawCombatVisuals(observation,z){
+ const now=combatVisualTime();
+ for(const effect of state.combatVisuals||[]){
+  const age=now-effect.at;if(age<0||age>1.5)continue;
+  const distance=dist(effect.from,effect.to),flight=effect.kind==='sniper'?Math.min(.16,.06+distance*.006):effect.kind==='blast'?Math.min(.65,.25+distance*.02):Math.min(.5,.15+distance*.022);
+  const progress=Math.min(1,age/flight),wx=effect.from.x+(effect.to.x-effect.from.x)*progress,wy=effect.from.y+(effect.to.y-effect.from.y)*progress;
+  if(!inside(wx,wy)||!observation.vis[idx(wx,wy)])continue;
+  const from=screen(effect.from.x,effect.from.y),to=screen(effect.to.x,effect.to.y),p={x:from.x+(to.x-from.x)*progress,y:from.y+(to.y-from.y)*progress-z*.15};
+  if(p.x< -70||p.y< -70||p.x>width+70||p.y>height+70)continue;
+  ctx.save();
+  if(age<flight){
+   if(effect.kind==='sniper'){
+    // A small, fast dot: intentionally no long tracer line.
+    ctx.fillStyle='#fff1ce';ctx.beginPath();ctx.arc(p.x,p.y,Math.max(1.25,z*.065),0,Math.PI*2);ctx.fill();
+   }else if(effect.kind==='blast'){
+    p.y-=Math.sin(progress*Math.PI)*z*.65;ctx.fillStyle='#453a35';ctx.strokeStyle='#f09b65';ctx.lineWidth=1;ctx.beginPath();ctx.arc(p.x,p.y,Math.max(2,z*.13),0,Math.PI*2);ctx.fill();ctx.stroke();
+   }else if(effect.kind==='magic'){
+    ctx.fillStyle='#c6a1f2';ctx.beginPath();ctx.arc(p.x,p.y,Math.max(2,z*.13),0,Math.PI*2);ctx.fill();ctx.strokeStyle='#e4caff88';ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,Math.max(3,z*.24),0,Math.PI*2);ctx.stroke();
+   }else{
+    const angle=Math.atan2(to.y-from.y,to.x-from.x),length=Math.max(4,z*.35);ctx.strokeStyle=effect.side===0?'#c2e1ed':'#edb39b';ctx.lineWidth=Math.max(1,z*.06);ctx.beginPath();ctx.moveTo(p.x-Math.cos(angle)*length,p.y-Math.sin(angle)*length);ctx.lineTo(p.x,p.y);ctx.lineTo(p.x-Math.cos(angle-.6)*length*.4,p.y-Math.sin(angle-.6)*length*.4);ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-Math.cos(angle+.6)*length*.4,p.y-Math.sin(angle+.6)*length*.4);ctx.stroke();
+   }
+  }else{
+   const duration=effect.kind==='blast'?.55:effect.kind==='magic'?.35:.15,t=(age-flight)/duration;
+   if(t<1){
+    const radius=Math.max(2,z*(effect.kind==='blast'?effect.radius*(.15+.85*t):effect.kind==='magic'?.2+.5*t:.06+.12*t));
+    if(effect.kind==='blast'){
+     ctx.fillStyle='rgba(244,83,42,'+(.3*(1-t))+')';ctx.strokeStyle='rgba(255,137,70,'+(.65*(1-t))+')';ctx.lineWidth=Math.max(1,z*.055);
+    }else{ctx.fillStyle='rgba(200,161,242,'+(.3*(1-t))+')';ctx.strokeStyle='rgba(238,218,171,'+(.65*(1-t))+')';ctx.lineWidth=1}
+    ctx.beginPath();ctx.arc(to.x,to.y-z*.15,radius,0,Math.PI*2);ctx.fill();ctx.stroke();
+   }
+  }
+  ctx.restore();
+ }
+}
+
+function draw(){if(!state)return;const hx=width/2/cam.z,hy=height/2/cam.z;cam.x=hx>=N/2?N/2:Math.max(hx,Math.min(N-hx,cam.x));cam.y=hy>=N/2?N/2:Math.max(hy,Math.min(N-hy,cam.y));ctx.fillStyle=window.FrontierAppearance?.background||'#0b100e';ctx.fillRect(0,0,width,height);const z=cam.z,x0=Math.max(0,Math.floor(cam.x-width/2/z)-1),x1=Math.min(N,Math.ceil(cam.x+width/2/z)+1),y0=Math.max(0,Math.floor(cam.y-height/2/z)-1),y1=Math.min(N,Math.ceil(cam.y+height/2/z)+1),observation=spectatorObservation(),vis=observation.vis,exp=observation.exp;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){let i=idx(x,y),p=screen(x,y);if(!exp[i]){ctx.fillStyle=window.FrontierAppearance?.background&&window.FrontierAppearance.background!=='#0b100e'?window.FrontierAppearance.background:((x+y)%2?'#101a17':'#111c18');ctx.fillRect(p.x,p.y,z+.5,z+.5);continue}let feature=state.features?.[i]||0,mountain=state.terrain[i],owner=vis[i]?state.owner[i]:-1;ctx.fillStyle=feature===2?'#254e5b':mountain?'#424b3b':owner===0?'#294b4d':owner===1?'#593b34':((x*17+y*31)%7<2?'#2c3929':'#303e2d');if(window.FrontierAppearance?.style==='parchment'&&!mountain&&feature!==2)ctx.fillStyle=owner===0?'#4b7777':owner===1?'#8a5a4c':'#807955';if(window.FrontierAppearance?.style==='slate'&&!mountain&&feature!==2)ctx.fillStyle=owner===0?'#365976':owner===1?'#764958':'#394750';if(frostyActive())ctx.fillStyle=mountain&&feature!==2?'#596d88':feature===2?'#365c7e':owner===0?'#719ba9':owner===1?'#a48793':state.snow?.[i]?'#c1d5e1':'#7c98a6';ctx.fillRect(p.x,p.y,z+.5,z+.5);if(frostyActive()&&state.snow?.[i]&&!mountain&&z>10){ctx.strokeStyle='#e9f8ff99';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(p.x+z*.3,p.y+z*.3);ctx.lineTo(p.x+z*.6,p.y+z*.3);ctx.moveTo(p.x+z*.45,p.y+z*.15);ctx.lineTo(p.x+z*.45,p.y+z*.45);ctx.stroke()}if(mountain&&feature!==2&&z>9){ctx.fillStyle='#68705a';ctx.beginPath();ctx.moveTo(p.x+z*.15,p.y+z*.85);ctx.lineTo(p.x+z*.5,p.y+z*.15);ctx.lineTo(p.x+z*.9,p.y+z*.85);ctx.fill();ctx.fillStyle='#b7bca0';ctx.beginPath();ctx.moveTo(p.x+z*.5,p.y+z*.15);ctx.lineTo(p.x+z*.9,p.y+z*.85);ctx.lineTo(p.x+z*.53,p.y+z*.63);ctx.fill();ctx.fillStyle='#d3d7bc';ctx.fillRect(p.x+z*.45,p.y+z*.25,z*.14,z*.15)}if(!mountain&&feature!==2&&z>12){ctx.fillStyle='#e3edbc0b';const h=(x*73+y*37)%11;ctx.fillRect(p.x+z*(h/15),p.y+z*.3,z*.08,z*.04);ctx.fillRect(p.x+z*.7,p.y+z*.75,z*.12,z*.035)}drawTerrainFeature(feature,p,z);if(!vis[i]){ctx.fillStyle='#06110db0';ctx.fillRect(p.x,p.y,z+.5,z+.5)}else if(owner>=0){ctx.strokeStyle=owner===0?'#66a8bd88':'#ce786c88';ctx.lineWidth=1;for(const [dx,dy,ax,ay,bx,by]of [[1,0,1,0,1,1],[0,1,0,1,1,1],[-1,0,0,0,0,1],[0,-1,0,0,1,0]])if(!inside(x+dx,y+dy)||state.owner[idx(x+dx,y+dy)]!==owner){ctx.beginPath();ctx.moveTo(p.x+ax*z,p.y+ay*z);ctx.lineTo(p.x+bx*z,p.y+by*z);ctx.stroke()}}}
+ drawCombatVisuals(observation,z);
+ for(const n of state.sites)if(exp[idx(n.x,n.y)]){let p=screen(n.x,n.y),visible=vis[idx(n.x,n.y)];ctx.globalAlpha=visible?1:.35;ctx.fillStyle=['#d5ba68','#80ae6a','#a7ac9c','#8ba8be'][n.type];ctx.fillRect(p.x-z*.42,p.y-z*.35,z*.84,z*.7);if(window.FrontierAppearance?.style==='parchment'){ctx.fillStyle='#886044';ctx.beginPath();ctx.moveTo(p.x-z*.55,p.y-z*.35);ctx.lineTo(p.x,p.y-z*.8);ctx.lineTo(p.x+z*.55,p.y-z*.35);ctx.fill()}else if(window.FrontierAppearance?.style==='slate'){ctx.strokeStyle='#bdced6';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(p.x,p.y-z*.65);ctx.lineTo(p.x+z*.65,p.y);ctx.lineTo(p.x,p.y+z*.65);ctx.lineTo(p.x-z*.65,p.y);ctx.closePath();ctx.stroke()}ctx.strokeStyle=n.owner===0?'#74b9df':n.owner===1&&visible?'#e78b7b':'#d9d6b0';ctx.lineWidth=2;ctx.strokeRect(p.x-z*.5,p.y-z*.45,z,z*.9);ctx.fillStyle='#15201b';ctx.font=`bold ${Math.max(9,z*.6)}px monospace`;ctx.textAlign='center';ctx.fillText(['G','W','S','I'][n.type],p.x,p.y+z*.22);if(z>14){ctx.fillStyle='#dce1c8';ctx.font='9px sans-serif';ctx.fillText(['TOWN','LUMBER','QUARRY','IRON'][n.type],p.x,p.y-z*.7)}if(n.capture){ctx.fillStyle='#c9dc8c';ctx.fillRect(p.x-z/2,p.y+z*.65,z*n.capture/3,3)}ctx.globalAlpha=1}
+ for(const e of Object.values(state.memory[observation.side]))if(!wrathActive()&&!vis[idx(e.x,e.y)])drawEntity(e,.25);for(const e of state.entities)if(state.spectator?vis[idx(e.x,e.y)]:(e.side===0&&!wrathActive())||vis[idx(e.x,e.y)])drawEntity(e,1);
+ const appearance=window.FrontierAppearance||{};
+ if(appearance.grid||mode){ctx.strokeStyle=appearance.style==='parchment'?'#d8c69c45':'#b8d5c632';ctx.lineWidth=1;ctx.beginPath();for(let x=x0;x<=x1;x++){const a=screen(x,y0),b=screen(x,y1);ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)}for(let y=y0;y<=y1;y++){const a=screen(x0,y),b=screen(x1,y);ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)}ctx.stroke()}
+ if(mode){const key=[mode,sniperBuildRange,state.money[0].map(n=>Math.floor(n/10)).join(','),state.entities.length].join(':');if(!draw.placement||draw.placement.owner!==state.owner||draw.placement.key!==key){const cells=[];for(let i=0;i<SIZE;i++)if(vis[i]&&state.owner[i]===0&&!state.terrain[i]&&!placementError(0,mode,i%N+.5,(i/N|0)+.5,sniperBuildRange))cells.push(i);draw.placement={owner:state.owner,key,cells}}ctx.fillStyle='#b4e97f25';for(const i of draw.placement.cells){const p=screen(i%N,i/N|0);ctx.fillRect(p.x+2,p.y+2,z-4,z-4)}}
+ if(mode&&pointer){const w=world(pointer.x,pointer.y),x=Math.floor(w.x)+.5,y=Math.floor(w.y)+.5,t=TYPES[mode],p=screen(x-.5,y-.5),c=screen(x,y),reason=placementError(0,mode,x,y,sniperBuildRange);ctx.strokeStyle=reason?'#ff8b85':'#d9ffa6';ctx.fillStyle=reason?'#f7726944':'#c9f79155';ctx.lineWidth=2;ctx.fillRect(p.x+1,p.y+1,z-2,z-2);ctx.strokeRect(p.x+1,p.y+1,z-2,z-2);ctx.beginPath();ctx.arc(c.x,c.y,(mode==='sniper'?sniperBuildRange:t.claim+(wrathActive()&&mode==='banner'?2:0))*z,0,Math.PI*2);ctx.stroke();ctx.font='12px sans-serif';ctx.textAlign='center';const label=reason||'Deploy '+t.name;ctx.fillStyle='#101d19';const textWidth=Math.min(width-16,Math.max(180,ctx.measureText(label).width+20)),labelX=Math.max(textWidth/2+8,Math.min(width-textWidth/2-8,c.x));ctx.fillRect(labelX-textWidth/2,c.y-z-22,textWidth,23);ctx.fillStyle=reason?'#ffb9b3':'#dbf6bb';ctx.fillText(label,labelX,c.y-z-6,textWidth-16)}
+
+ for(const id of selected){let e=state.entities.find(e=>e.id===id);if(e&&e.goal&&!wrathActive()){let p=screen(e.x,e.y),g=screen(e.goal.x,e.goal.y);ctx.strokeStyle='#c9dc8c77';ctx.setLineDash([4,5]);ctx.beginPath();ctx.moveTo(p.x,p.y);for(const node of e.path){let q=screen(node.x,node.y);ctx.lineTo(q.x,q.y)}ctx.stroke();ctx.setLineDash([]);ctx.strokeRect(g.x-4,g.y-4,8,8)}}if(wrathActive()){const phase=Math.floor(state.time*7);ctx.fillStyle='#dccbff';for(let n=0;n<28;n++){const random=rng(state.seed+phase*1237+n*31),x=Math.floor(random()*N),y=Math.floor(random()*N);if(!vis[idx(x,y)]){const p=screen(x+.5,y+.5);ctx.globalAlpha=.15+random()*.55;ctx.fillRect(p.x-1,p.y-3,2,6);ctx.fillRect(p.x-3,p.y-1,6,2)}}ctx.globalAlpha=1}window.FrontierCommandUI?.draw();drawMini();}
+function drawTerrainFeature(feature,p,z){const style=window.FrontierAppearance?.style;if(feature===1&&z>=8&&style==='parchment'){ctx.fillStyle='#685034';ctx.fillRect(p.x+z*.46,p.y+z*.42,z*.1,z*.46);ctx.fillStyle='#547044';for(const [x,y,r]of [[.35,.4,.25],[.65,.4,.25],[.5,.23,.23]]){ctx.beginPath();ctx.arc(p.x+x*z,p.y+y*z,r*z,0,Math.PI*2);ctx.fill()}return}if(feature===1&&z>=8&&style==='slate'){ctx.fillStyle='#547982';for(const x of [.3,.7]){ctx.beginPath();ctx.moveTo(p.x+x*z,p.y+z*.1);ctx.lineTo(p.x+(x+.18)*z,p.y+z*.5);ctx.lineTo(p.x+x*z,p.y+z*.88);ctx.lineTo(p.x+(x-.18)*z,p.y+z*.5);ctx.fill()}return}
+if(feature===1&&z>=8){ctx.fillStyle='#10241e66';ctx.beginPath();ctx.ellipse(p.x+z*.55,p.y+z*.83,z*.4,z*.14,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#26543a';for(const dx of [.28,.68]){ctx.beginPath();ctx.moveTo(p.x+z*(dx-.2),p.y+z*.8);ctx.lineTo(p.x+z*dx,p.y+z*.15);ctx.lineTo(p.x+z*(dx+.2),p.y+z*.8);ctx.fill()}}else if(feature===2){ctx.fillStyle='#88c5c960';ctx.fillRect(p.x+z*.15,p.y+z*.32,z*.55,Math.max(1,z*.045));ctx.fillRect(p.x+z*.38,p.y+z*.7,z*.5,Math.max(1,z*.035))}else if(feature===3){ctx.fillStyle='#a88e62';ctx.fillRect(p.x,p.y+z*.12,z,z*.76);ctx.strokeStyle='#534c38';ctx.lineWidth=1;for(let k=1;k<4;k++){ctx.beginPath();ctx.moveTo(p.x+z*k/4,p.y+z*.12);ctx.lineTo(p.x+z*k/4,p.y+z*.88);ctx.stroke()}}else if(feature===4&&z>9){ctx.fillStyle='#9b9b7944';ctx.fillRect(p.x+z*.2,p.y+z*.25,z*.25,z*.18);ctx.fillRect(p.x+z*.6,p.y+z*.65,z*.2,z*.15)}}
+function drawEntity(e,alpha){const blend=state.pvp&&e.renderFrom?Math.min(1,Math.max(0,(performance.now()-e.renderAt)/500)):1,drawX=e.renderFrom?e.renderFrom.x+(e.x-e.renderFrom.x)*blend:e.x,drawY=e.renderFrom?e.renderFrom.y+(e.y-e.renderFrom.y)*blend:e.y;let p=screen(drawX,drawY),t=upgradeStats(e),z=cam.z;if(p.x< -50||p.y< -50||p.x>width+50||p.y>height+50)return;ctx.globalAlpha=alpha*(phased(e)?.3:1);const color=t.divine?'#d6b6ff':e.side===0?(window.FrontierShop?.color(window.FrontierAppearance?.friendlyColor||'#8cc5df')||window.FrontierAppearance?.friendlyColor||'#8cc5df'):(window.FrontierAppearance?.enemyColor||'#e69883');if(phased(e)&&e.side!==0&&!state.spectator)return;if(selected.has(e.id)&&e.type==='sniper'){ctx.strokeStyle='#8cc5df88';ctx.lineWidth=1;ctx.beginPath();ctx.arc(p.x,p.y,sniperRange(e)*z,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#e6988388';ctx.beginPath();ctx.arc(p.x,p.y,3*z,0,Math.PI*2);ctx.stroke()}if(selected.has(e.id)){ctx.strokeStyle='#d6eaa0';ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,z*.65,0,Math.PI*2);ctx.stroke()}ctx.fillStyle='#0005';ctx.beginPath();ctx.ellipse(p.x,p.y+z*.25,z*.45,z*.23,0,0,Math.PI*2);ctx.fill();const design=window.FrontierAppearance?.unitDesign||'classic';ctx.fillStyle=color;if(design!=='classic'){drawArmyToken(e,p,z,color,design)}else if(t.speed){ctx.fillRect(p.x-z*.22,p.y-z*.17,z*.44,z*.47);ctx.fillStyle='#e1d9b8';ctx.fillRect(p.x-z*.16,p.y-z*.43,z*.32,z*.26);if(e.type==='banner'){ctx.fillStyle='#c9dc8c';ctx.fillRect(p.x+z*.3,p.y-z*.8,z*.4,z*.3);ctx.fillRect(p.x+z*.27,p.y-z*.8,z*.06,z)}}else{let size=e.type==='castle'?1.5:.85;ctx.fillRect(p.x-z*size/2,p.y-z*size/2,z*size,z*size);ctx.fillStyle='#1c2c29';ctx.fillRect(p.x-z*.12,p.y,z*.24,z*.4);for(let k=-1;k<=1;k++){ctx.fillStyle=color;ctx.fillRect(p.x+k*z*.35-z*.12,p.y-z*size/2-z*.2,z*.24,z*.25)}}if(design==='classic')drawEquipment(t.divine?{...e,type:e.type==='godKnight'?'knight':e.type==='godEmissary'?'mage':e.type==='godArcher'?'archer':e.type==='godCannoneer'?'cannoneer':e.type==='godGuard'?'knight':'soldier'}:e,p,z,color);window.FrontierShop?.draw(ctx,e,p,z);if(window.FrontierAppearance?.style==='slate'){ctx.strokeStyle=color;ctx.lineWidth=Math.max(1,z*.08);ctx.beginPath();const r=z*(t.speed?.5:.72);for(let k=0;k<6;k++){const angle=k*Math.PI/3,q={x:p.x+Math.cos(angle)*r,y:p.y+Math.sin(angle)*r};if(!k)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y)}ctx.closePath();ctx.stroke()}else if(window.FrontierAppearance?.style==='parchment'&&!t.speed){ctx.fillStyle=e.side===0?'#426c81':'#9c5d47';ctx.beginPath();ctx.moveTo(p.x-z*.6,p.y-z*.4);ctx.lineTo(p.x,p.y-z*.95);ctx.lineTo(p.x+z*.6,p.y-z*.4);ctx.fill()}if(z>=12){ctx.fillStyle=e.side===0?'#d8eef2':'#ffe0cf';ctx.font=`bold ${Math.max(9,z*.4)}px monospace`;ctx.textAlign='center';ctx.fillText(e.type==='castle'?'♛':(t.mark||e.type[0].toUpperCase()),p.x,p.y-z*.65)}if(frostyActive()&&e.side===challengeSide()){if(e.frozen>0){ctx.strokeStyle='#bdedff';ctx.lineWidth=2;ctx.strokeRect(p.x-z*.42,p.y-z*.5,z*.84,z)}if(e.cold||e.frostUnsupplied){ctx.fillStyle='#b6e5ff';ctx.font='bold 12px sans-serif';ctx.textAlign='center';ctx.fillText(e.frostUnsupplied?'NO SUPPLY':'COLD',p.x,p.y+z*1.05)}}if(e.hp<t.hp||selected.has(e.id)){ctx.fillStyle='#101814';ctx.fillRect(p.x-z*.5,p.y+z*.55,z,3);ctx.fillStyle=e.side===0?'#abd78d':'#dd8376';ctx.fillRect(p.x-z*.5,p.y+z*.55,z*Math.max(0,e.hp/t.hp),3)}if(!t.speed&&!e.supplied){ctx.fillStyle='#f1bd64';ctx.fillText('!',p.x+z*.5,p.y)}ctx.globalAlpha=1}
+function drawArmyToken(e,p,z,color,design){
+ const t=upgradeStats(e),r=z*(t.speed?.48:e.type==='castle'?.9:.65);ctx.fillStyle=color;ctx.strokeStyle='#101e20';ctx.lineWidth=Math.max(1,z*.07);ctx.beginPath();
+ if(design==='heraldic'){ctx.moveTo(p.x-r,p.y-r);ctx.lineTo(p.x+r,p.y-r);ctx.lineTo(p.x+r*.85,p.y+r*.25);ctx.lineTo(p.x,p.y+r);ctx.lineTo(p.x-r*.85,p.y+r*.25);ctx.closePath()}
+ else if(t.speed)ctx.arc(p.x,p.y,r,0,Math.PI*2);else ctx.rect(p.x-r,p.y-r,r*2,r*2);
+ ctx.fill();ctx.stroke();ctx.strokeStyle='#ffffff66';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(p.x-r*.6,p.y-r*.55);ctx.lineTo(p.x+r*.6,p.y-r*.55);ctx.stroke();
+ const label={soldier:'S',scout:'SC',banner:'B',archer:'A',knight:'K',siege:'SG',rider:'R',medic:'+',cannoneer:'C',thief:'T',mage:'M',spawner:'BC',woodcutter:'W',miner:'MN',tower:'TW',wall:'WL',cannon:'CN',guard:'G',charger:'Z',bank:'$',sniper:'SN',beacon:'+',castle:'HQ'}[e.type]||'?';
+ const rgb=color.slice(1).match(/../g)?.map(v=>parseInt(v,16))||[140,197,223];ctx.fillStyle=rgb[0]*.299+rgb[1]*.587+rgb[2]*.114>145?'#142023':'#ffffff';ctx.font='bold '+Math.max(8,z*(label.length>1?.32:.5))+'px sans-serif';ctx.textAlign='center';ctx.fillText(label,p.x,p.y+z*.15);
+}
+function drawEquipment(e,p,z,color){
+ const rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(p.x+x*z,p.y+y*z,w*z,h*z)};
+ const line=(x,y,a,b,c,w=.07)=>{ctx.strokeStyle=c;ctx.lineWidth=Math.max(1,z*w);ctx.beginPath();ctx.moveTo(p.x+x*z,p.y+y*z);ctx.lineTo(p.x+a*z,p.y+b*z);ctx.stroke()};
+ const t=upgradeStats(e);
+ if(t.speed){
+  rect(-.2,.2,.13,.18,'#182623');rect(.07,.2,.13,.18,'#182623');rect(-.15,-.41,.3,.08,'#e0dfcd');
+  if(['soldier','knight'].includes(e.type)){rect(-.36,-.08,.2,.32,color);rect(-.32,-.03,.04,.21,'#e8d6a0');line(.27,.15,.42,-.48,'#e9e8d5');line(.25,-.05,.43,.02,'#b8a36b')}
+  if(['rider','knight'].includes(e.type)){rect(-.38,.06,.76,.25,'#886346');rect(.2,-.12,.2,.37,'#a58358');rect(-.3,.3,.09,.22,'#443b2e');rect(.23,.3,.09,.22,'#443b2e')}
+  if(e.type==='archer'||e.type==='scout'){line(.3,-.4,.48,-.05,'#d1b47b');line(.48,-.05,.3,.32,'#d1b47b');line(.3,-.4,.3,.32,'#eee4b8',.025)}
+  if(e.type==='woodcutter'||e.type==='miner'){line(.28,.25,.45,-.5,'#bd9b70');rect(.3,-.5,.36,.14,e.type==='miner'?'#b9c8ce':'#ded8b5')}if(e.type==='medic'){rect(-.06,-.1,.12,.35,'#f0edcf');rect(-.17,.01,.34,.12,'#f0edcf')}
+  if(e.type==='mage'){line(.35,.3,.35,-.65,'#b69b73');rect(.25,-.7,.2,.2,'#c6a4e4')}
+  if(e.type==='thief'){rect(-.2,-.4,.4,.17,'#26333b');rect(-.12,-.28,.24,.07,'#f1d5a0')}
+  if(['siege','cannoneer','spawner'].includes(e.type)){rect(-.46,-.1,.92,.45,e.type==='spawner'?'#58774a':'#77654c');rect(-.42,.25,.18,.18,'#252e2b');rect(.24,.25,.18,.18,'#252e2b');rect(-.09,-.5,.18,.55,e.type==='spawner'?'#b8cf89':'#b7bbaa')}
+ }else{
+  const size=e.type==='castle'?1.5:.85;
+  rect(-size/2,-size/2,size,.09,'#e5d8ac');rect(size/2-.12,-size/2,.12,size,'#0003');
+  if(e.type==='castle'){rect(-.56,-.88,.12,.55,'#b7b89a');rect(-.44,-.88,.36,.2,color);rect(.25,-.3,.14,.23,'#192c2b');rect(-.4,-.3,.14,.23,'#192c2b')}
+  if(['cannon','sniper','tower','guard'].includes(e.type)){rect(-.08,-.65,.16,.5,'#d4d4bc');rect(-.19,-.7,.38,.13,'#839489')}
+  if(e.type==='bank'){rect(-.3,-.2,.6,.15,'#d3b86e');rect(-.22,.04,.44,.12,'#d3b86e')}
+  if(e.type==='beacon'){rect(-.06,-.35,.12,.5,'#dcebc2');rect(-.23,-.18,.46,.12,'#dcebc2')}
+  if(e.type==='charger'){line(-.15,-.35,.12,-.1,'#e9ca77');line(.12,-.1,-.1,.1,'#e9ca77')}
+ }
+}
+function drawMini(){const observation=spectatorObservation(),appearance=window.FrontierAppearance||{},style=appearance.style,background=/^#[0-9a-f]{6}$/i.test(appearance.background||'')?appearance.background:'#101a17',fog=[1,3,5].map(i=>parseInt(background.slice(i,i+2),16));const img=mc.createImageData(N,N);for(let i=0;i<SIZE;i++){let c=!observation.exp[i]?fog:!observation.vis[i]?[31,44,32]:state.features?.[i]===2?[48,102,119]:state.features?.[i]===3?[175,145,94]:state.terrain[i]?[95,103,79]:state.owner[i]===0?(style==='slate'?[54,89,118]:style==='parchment'?[75,119,119]:[63,111,122]):state.owner[i]===1?(style==='slate'?[118,73,88]:style==='parchment'?[138,90,76]:[142,74,60]):(style==='slate'?[57,71,80]:style==='parchment'?[128,121,85]:[60,77,48]);if(frostyActive()&&observation.exp[i])c=state.terrain[i]?[83,105,136]:state.owner[i]===0?[83,156,183]:state.owner[i]===1?[170,114,137]:state.snow?.[i]?[193,213,225]:[124,152,166];if(frostyActive()&&!observation.vis[i]&&observation.exp[i])c=c.map(v=>Math.round(v*.45));img.data.set([...c,255],i*4)}if(!drawMini.tmp){drawMini.tmp=document.createElement('canvas');drawMini.tmp.width=N;drawMini.tmp.height=N}drawMini.tmp.getContext('2d').putImageData(img,0,0);mc.imageSmoothingEnabled=false;mc.drawImage(drawMini.tmp,0,0,224,224);for(const n of state.sites)if(observation.exp[idx(n.x,n.y)]){mc.fillStyle=['#e0c974','#88b96d','#c2c7b6','#a8cce1'][n.type];mc.fillRect(n.x*(224/N)-1,n.y*(224/N)-1,3,3)}for(const e of state.entities)if(e.type==='castle'&&((state.spectator?e.side===observation.side:e.side===0)||observation.vis[idx(e.x,e.y)])){mc.fillStyle=e.side?'#f3a18c':'#b0e4ff';mc.fillRect(e.x*(224/N)-3,e.y*(224/N)-3,6,6)}mc.strokeStyle='#dce8b5';mc.lineWidth=1;mc.strokeRect((cam.x-width/2/cam.z)*(224/N),(cam.y-height/2/cam.z)*(224/N),width/cam.z*(224/N),height/cam.z*(224/N))}
+let sniperBuildRange=6,sniperUpgradeId=null;
+function sniperControls(){
+ $('sniperBuildControls').hidden=!!state.spectator||mode!=='sniper';const e=state.entities.find(e=>selected.size===1&&selected.has(e.id)&&e.side===0&&e.type==='sniper');$('sniperUpgradeControls').hidden=!!state.spectator||!e;if(!e)return;if(sniperUpgradeId!==e.id){sniperUpgradeId=e.id;$('sniperUpgradeRange').value=[6,8,10,12].find(n=>n>sniperRange(e))||12}const range=Number($('sniperUpgradeRange').value),reason=sniperUpgradeError(0,e,range),price=purchaseCost('sniper',range)?.map((n,k)=>Math.max(0,n-purchaseCost('sniper',sniperRange(e))[k]));$('sniperUpgradeInfo').textContent='Current range: '+sniperRange(e)+' tiles. '+(reason||'Upgrade costs '+price.map((n,k)=>n?n+' '+RES[k]:'').filter(Boolean).join(', '));$('upgradeSniper').disabled=!!reason;
+}
+$('sniperBuildRange').onchange=()=>{const n=Number($('sniperBuildRange').value);sniperBuildRange=Object.hasOwn(SNIPER_PRICES,n)?n:6;draw.placement=null;catalog();ui()};$('sniperUpgradeRange').onchange=()=>ui();$('upgradeSniper').onclick=()=>{const e=state.entities.find(e=>selected.has(e.id)&&e.side===0&&e.type==='sniper');if(e&&command(0,{kind:'upgradeSniper',id:e.id,range:Number($('sniperUpgradeRange').value)})){if(!state.pvp)recalculate();toast('Sniper range upgraded');ui()}else toast('Sniper upgrade needs resources and friendly territory')};
+function ui(){if($('speedControl')){$('speedControl').hidden=!!state?.pvp;$('soloSpeed').disabled=!!state?.pvp;}if(!state)return;$('mapDimensions').textContent=N+' × '+N+' · '+(state.gameMode==='war'?'WAR':'CLASSIC')+(state.pvp?' · ONLINE':frostyActive()?' · FROSTY MOUNTAINS':'');let income=incomes(0);$('resources').innerHTML=RES.map((r,k)=>`<div class="resource" style="color:${['#ddc477','#92b977','#c4c8b6','#9abbd1'][k]}">${Math.floor(state.money[0][k])} <em>+${income[k].toFixed(1)}</em><small>${r.toUpperCase()}</small></div>`).join('');$('clock').textContent=formatTime(state.time);$('zoom').textContent=Math.round(cam.z/22*100)+'%';$('pause').textContent=paused?'▶ Resume':'Ⅱ Pause';$('log').innerHTML=state.events.join('<br>');$('status').textContent=`${state.entities.filter(e=>e.side===0&&TYPES[e.type].speed).length} units · ${state.sites.filter(n=>n.owner===0).length} sites secured`;
+ $('autoOrder').disabled=$('holdOrder').disabled=!state.entities.some(e=>selected.has(e.id)&&TYPES[e.type].speed);for(const button of $('catalog').querySelectorAll('button')){const t=TYPES[button.dataset.type];if(t){button.disabled=false;const missing=purchaseCost(button.dataset.type,sniperBuildRange).map((v,k)=>({name:['Gold','Wood','Stone','Iron'][k],amount:Math.max(0,Math.ceil(v-state.money[0][k]))})).filter(r=>r.amount);button.title=missing.length?'Need '+missing.map(r=>r.amount+' more '+r.name).join(', '):'Select to preview deployment';button.style.opacity=missing.length?'.6':'1'}}if(mode)$('selection').innerHTML=`<b>Deploy ${TYPES[mode].name}</b><br><small>Click friendly land. Esc to cancel.</small>`;else if(selected.size){let units=state.entities.filter(e=>selected.has(e.id));$('selection').innerHTML=`<b>${units.length} selected</b> · ${units.map(e=>TYPES[e.type].name+(e.auto?' (Auto)':' (Manual)')+(e.type==='sniper'?' · '+sniperRange(e)+' tiles':e.type==='bank'?' · '+(e.supplied?(bankRates(e.side).get(e.id)||0):0)+' Gold/s':'')+(frostyActive()?(e.frozen>0?' · Frozen':e.cold?' · Cold':e.frostUnsupplied?' · No supply':''):'')).slice(0,3).join(', ')}<br><small>Click ground to advance; click an enemy to focus it.</small>`}else $('selection').innerHTML='Select a unit to issue an order.<br><small>Shift-click adds units to selection.</small>';spectatorUI();sniperControls();window.FrontierUpgradeUI?.refresh();window.FrontierCommandUI?.refresh()}
+function catalog(){const types=Object.keys(TYPES).sort((a,b)=>Number(['woodcutter','miner'].includes(a))-Number(['woodcutter','miner'].includes(b))).filter(k=>!TYPES[k].enemyOnly&&(!TYPES[k].wrathOnly||wrathActive()&&challengeSide()===0)&&k!=='castle'&&(tab==='units'?TYPES[k].speed:!TYPES[k].speed));$('catalog').innerHTML=types.map((k,i)=>{let t=upgradeStats({type:k,side:0});return `<button class="card ${mode===k?'active':''}" data-type="${k}"><span class="icon">${t.icon}</span><span><b>${t.name}</b><small>${t.hp} HP · ${k==='sniper'?sniperBuildRange+' tiles · 55 damage · 3.5s reload':t.role?t.role:k==='banner'?'Extra territory':k==='scout'?'Extended vision':k==='siege'?'Structure breaker':t.speed?'Mobile claim':'Supply dependent'}</small></span><span class="cost">${purchaseCost(k,sniperBuildRange).map((n,j)=>n?n+RES[j][0].toUpperCase():'').filter(Boolean).join(' ')}<small>${i<10?'['+((i+1)%10)+']':''}</small></span></button>`}).join('');$('catalog').querySelectorAll('button').forEach(b=>b.onclick=()=>{mode=b.dataset.type;selected.clear();catalog();ui()})}
+let deploymentCount=1;
+$('deployCount').oninput=()=>{const n=Math.max(1,Math.min(100,Math.floor(Number($('deployCount').value)||1)));$('setDeployCount').textContent='Spawn '+n+' unit'+(n===1?'':'s')+' per click'};
+$('setDeployCount').onclick=()=>{deploymentCount=Math.max(1,Math.min(100,Math.floor(Number($('deployCount').value)||1)));$('deployCount').value=deploymentCount;$('deployCount').oninput();toast('Choose a unit card, then click your territory to deploy up to '+deploymentCount+' units.')};
+
+let pointer=null,down=null;canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);down={x:e.offsetX,y:e.offsetY,cx:cam.x,cy:cam.y,drag:false,button:e.button}});canvas.addEventListener('pointermove',e=>{pointer={x:e.offsetX,y:e.offsetY};if(down&&Math.hypot(e.offsetX-down.x,e.offsetY-down.y)>5){down.drag=true;cam.x=Math.max(0,Math.min(N,down.cx-(e.offsetX-down.x)/cam.z));cam.y=Math.max(0,Math.min(N,down.cy-(e.offsetY-down.y)/cam.z))}});canvas.addEventListener('pointerup',e=>{if(!down)return;let drag=down.drag;down=null;if(drag||!started||state.ended||state.spectator)return;let p=world(e.offsetX,e.offsetY);if(!inside(p.x,p.y))return;if(window.FrontierCommandUI?.mapClick(p,e)){ui();return}if(e.button===2&&mode){mode=null;catalog();return}if(mode){p={x:Math.floor(p.x)+.5,y:Math.floor(p.y)+.5};const reason=placementError(0,mode,p.x,p.y,sniperBuildRange);if(reason){toast(reason);return}if(command(0,{kind:'buy',type:mode,count:TYPES[mode].speed?deploymentCount:1,range:mode==='sniper'?sniperBuildRange:undefined,x:p.x,y:p.y})){if(!window.FrontierNetwork?.active)recalculate();toast(window.FrontierNetwork?.active?'Deployment requested':TYPES[mode].name+(TYPES[mode].speed&&deploymentCount>1?' batch deployed':' deployed'))}else toast('Needs resources and valid friendly ground. Towers need their full claim area.');ui();return}const enemy=state.entities.filter(a=>a.side!==0&&a.hp>0&&!phased(a)&&state.visible[0][idx(a.x,a.y)]&&dist(a,p)<Math.max(.8,10/cam.z)).sort((a,b)=>dist(a,p)-dist(b,p))[0];if(enemy){if(selected.size){command(0,{kind:'focus',ids:[...selected],targetId:enemy.id})}else window.FrontierCommandUI?.inspect(enemy.id);ui();return}let hit=state.entities.filter(a=>a.side===0&&dist(a,p)<Math.max(.8,10/cam.z)).sort((a,b)=>dist(a,p)-dist(b,p))[0];if(hit&&e.button===0){if(!e.shiftKey)selected.clear();selected.add(hit.id)}else if(selected.size){command(0,{kind:'move',ids:[...selected],x:p.x,y:p.y})}else toast('Select a unit or choose a recruitment card');ui()});canvas.oncontextmenu=e=>e.preventDefault();canvas.addEventListener('wheel',e=>{e.preventDefault();let before=world(e.offsetX,e.offsetY);cam.z=Math.max(5,Math.min(42,cam.z*(e.deltaY>0?.9:1.1)));let after=world(e.offsetX,e.offsetY);cam.x+=before.x-after.x;cam.y+=before.y-after.y;ui()},{passive:false});mini.onclick=e=>{let r=mini.getBoundingClientRect();cam.x=(e.clientX-r.left)/r.width*N;cam.y=(e.clientY-r.top)/r.height*N};
+function pause(){if(state.pvp){toast('Online matches run in real time');return}if(!started||state.ended)return;paused=!paused;ui()}function home(){const c=state.entities.find(e=>e.side===0&&e.type==='castle');if(c){cam.x=c.x;cam.y=c.y}}$('home').onclick=home;$('plus').onclick=()=>{cam.z=Math.min(42,cam.z*1.2);ui()};$('minus').onclick=()=>{cam.z=Math.max(5,cam.z/1.2);ui()};$('pause').onclick=pause;$('save').onclick=()=>save();$('select').onclick=()=>{mode=null;catalog();ui()};$('units').onclick=()=>{tab='units';mode=null;$('units').classList.add('active');$('buildings').classList.remove('active');catalog()};$('buildings').onclick=()=>{tab='buildings';mode=null;$('buildings').classList.add('active');$('units').classList.remove('active');catalog()};let guidePaused=true;$('help').onclick=()=>{guidePaused=paused;paused=true;$('guide').showModal()};$('closeGuide').onclick=()=>$('guide').close();$('guide').onclose=()=>{paused=guidePaused;ui()};
+window.addEventListener('keydown',e=>{if(['SELECT','INPUT','TEXTAREA'].includes(e.target.tagName)||(e.target.tagName==='BUTTON'&&[' ','Enter'].includes(e.key))||e.target.isContentEditable||document.querySelector?.('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey)return;if(window.FrontierCommandUI?.keyDown(e))return;keys[e.key.toLowerCase()]=true;if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault();if(e.repeat||!started||document.querySelector?.('dialog[open]'))return;if(e.key===' ')pause();if(e.key.toLowerCase()==='h')home();if(state.spectator)return;if(e.key==='Escape'||e.key.toLowerCase()==='s'){mode=null;selected.clear();catalog()}if(e.key.toLowerCase()==='t')$(tab==='units'?'buildings':'units').click();if(/^[0-9]$/.test(e.key))$('catalog').querySelectorAll('button')[e.key==='0'?9:Number(e.key)-1]?.click()});window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);window.addEventListener('blur',()=>keys={});
+function begin(restore){if(!restore&&$('gameMode')?.value==='war'&&!window.FrontierCrowns?.hasUnlock('war')){window.FrontierShop?.open();return}if(!restore)makeGame();else if(!load()){toast('No valid saved campaign');return}window.FrontierCrowns?.startMatch(state,restore);started=true;paused=false;$('intro').close();home();catalog();ui();event('Expedition launched. Scout beyond the border.');toast('Recruit units on blue land, then select and send them into the fog.')}
+$('autoOrder').onclick=()=>{command(0,{kind:'auto',ids:[...selected]});ui()};
+$('holdOrder').onclick=()=>{command(0,{kind:'hold',ids:[...selected]});ui()};
+$('titleScreen').onclick=()=>{if(state.pvp){$('lobby').showModal();toast('Leave the online match before returning to the title screen');return}if(!state.ended)save(false);paused=true;started=false;mode=null;selected.clear();try{$('continue').disabled=!localStorage.getItem('frontier-v6')}catch{$('continue').disabled=true}$('intro').showModal();ui()};$('start').onclick=()=>begin(false);$('continue').onclick=()=>begin(true);makeGame(731045);catalog();ui();$('intro').showModal();try{$('continue').disabled=!localStorage.getItem('frontier-v6')}catch{$('continue').disabled=true}
+let soloSpeed=1;$('soloSpeed').oninput=()=>{const value=Number($('soloSpeed').value);soloSpeed=Number.isFinite(value)?Math.max(.25,Math.min(5,value)):1;$('speedValue').textContent=soloSpeed+'×'};let last=performance.now();function frame(now){let dt=Math.min(.15,(now-last)/1000);last=now;if(started&&!$('guide').open){let speed=400/cam.z*dt;if(keys.w||keys.arrowup)cam.y-=speed;if(keys.s||keys.arrowdown)cam.y+=speed;if(keys.a||keys.arrowleft)cam.x-=speed;if(keys.d||keys.arrowright)cam.x+=speed;cam.x=Math.max(0,Math.min(N,cam.x));cam.y=Math.max(0,Math.min(N,cam.y));if(!paused&&!window.FrontierNetwork?.active){acc+=dt*soloSpeed;while(acc>=.1){tick(.1);acc-=.1}}}if(now>toastUntil)$('toast').style.opacity=0;if(now-lastUI>300){ui();lastUI=now}draw();requestAnimationFrame(frame)}requestAnimationFrame(frame);
+// Exposed for deterministic simulation verification, not required by the renderer.
+window.Frontier={get selectedIds(){return [...selected]},upgradeStats,upgradeRecord,upgradeCost,upgradeError,attackRange,sightRange,purchaseCost,bankRates,makeGame,makeBotMatch,setSpectatorResources,restoreSpectatorResources,tick,command,recalculate,pathfind,get state(){return state},TYPES,
+ receive(snapshot){const first=!state.pvp,previous=new Map(state.entities.map(e=>[e.id,e])),now=performance.now();for(const e of snapshot.entities){const old=previous.get(e.id);if(old&&!first){const blend=old.renderFrom?Math.min(1,Math.max(0,(now-old.renderAt)/500)):1;e.renderFrom={x:old.renderFrom?old.renderFrom.x+(old.x-old.renderFrom.x)*blend:old.x,y:old.renderFrom?old.renderFrom.y+(old.y-old.renderFrom.y)*blend:old.y};e.renderAt=now}}if(snapshot.unitStats)for(const [k,v]of Object.entries(snapshot.unitStats))if(TYPES[k])Object.assign(TYPES[k],v);state=snapshot;N=state.mapSize;SIZE=N*N;started=true;paused=false;$('intro').close();$('pause').disabled=true;$('save').disabled=true;$('mapDimensions').textContent=N+' × '+N+' · ONLINE MATCH';if(first){$('lobby')?.close();drawMini.tmp=null;selected.clear();home();catalog()}ui();if(state.ended&&!$('ending').open){$('result').textContent=state.winner===-1?'Draw.':state.winner===0?'Victory.':'Your crown has fallen.';$('resultText').textContent='Online match complete.';$('ending').showModal();window.FrontierCrowns?.awardPvPResult(state)}}
+};
+
+
+
+
+
