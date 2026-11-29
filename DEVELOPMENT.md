@@ -31,3 +31,7 @@ The separate v6 solo website is published under /frontier/v6/ alongside stable v
 ## Follow orders
 
 Select troops, choose Follow friendly unit, then click a living friendly mobile leader. A selected leader is automatically excluded from its followers. Followers keep roughly two tiles away, defend themselves by default and honor the current-movement attack toggle. New orders, Auto or Hold replace Follow; a dead leader makes followers Hold. Friendly follow chains are allowed, but loops, enemy leaders and buildings are rejected. Follow targets are included only in the owning player’s snapshot.
+
+## Map variety
+
+Solo and bot spectator setup offer Random layout, Balanced frontier, Open plains, Mountain passes, Deep woods and River crossings. Layouts remain 50×50 and rotationally mirrored, with connected castles and reachable resources. Layout is retained in saves/replays; random selection is seed-based. PvP keeps its existing balanced map.
