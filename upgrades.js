@@ -26,8 +26,8 @@ const UPGRADE_PATHS={
 };
 function upgradeRecord(e){return TYPES[e.type].speed?(state.research?.[e.side]?.[e.type]||{level:1,branch:0}):{level:e.upgradeLevel||1,branch:e.upgradeBranch||0}}
 function phased(e){return (e.phaseUntil||0)>state.time}
-function upgradeStats(e){
- const base=TYPES[e.type],u=upgradeRecord(e),level=u.level||1,b=u.branch||0,advanced=level===5;
+function upgradeStats(e,preview){
+ const base=TYPES[e.type],u=preview||upgradeRecord(e),level=u.level||1,b=u.branch||0,advanced=level===5;
  if(level===1&&!e.broodVariant&&!e.rally&&!e.attackSlow)return base;
  const t={...base},general=1+.1*(Math.min(level,3)-1);t.hp*=general;if(t.dmg)t.dmg*=general;
  const choose=(a,b)=>advanced?b:a;let reload=1;
@@ -77,7 +77,7 @@ function upgradeCommand(side,c){
  if(tower){tower.upgradeLevel=record.level;tower.upgradeBranch=record.branch}else{state.research||=[{},{}];state.research[side][type]=record}
  affected.forEach((e,k)=>e.hp=upgradeStats(e).hp*ratios[k]);return true;
 }
-function broodConfig(e){const u=upgradeRecord(e);if(u.level<4)return {cap:[0,2,4,6][u.level],type:'soldier',interval:8};if(u.branch===2)return {cap:u.level===5?8:6,type:'archer',interval:8,variant:'phantom'};if(u.branch===3)return {cap:u.level===5?6:4,type:'knight',interval:u.level===5?10:12,variant:'guardian'};return {cap:u.level===5?10:8,type:'soldier',interval:8}}
+function broodConfig(e,preview){const u=preview||upgradeRecord(e);if(u.level<4)return {cap:[0,2,4,6][u.level],type:'soldier',interval:8};if(u.branch===2)return {cap:u.level===5?8:6,type:'archer',interval:8,variant:'phantom'};if(u.branch===3)return {cap:u.level===5?6:4,type:'knight',interval:u.level===5?10:12,variant:'guardian'};return {cap:u.level===5?10:8,type:'soldier',interval:8}}
 function damageModifier(attacker,target,damage){
  const u=upgradeRecord(attacker),v=upgradeRecord(target),high=u.level===5;
  if(attacker.type==='warden')return TYPES[target.type].divine?6/(upgradeStats(target).damageTaken||1):damage;

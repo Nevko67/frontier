@@ -13,3 +13,13 @@ This branch starts as an exact gameplay copy of the completed v5 release at c16d
 Unit research affects current and future troops; tower upgrades belong to individual buildings. Levels 2–3 improve base stats, Level 4 chooses a permanent branch, and Level 5 deepens it. Frost-themed branches require the Frosty availability flag. Sniper range tiers remain separate. Brood Carrier child caps begin at 2, 4, 6 before branching. Charger Gold drain stacks; movement slowing does not. Dawnwarden takes normal regular damage and 99% maximum HP per infinite-damage hit.
 
 The local full project includes updated authoritative server rules and tests. These changes have not been deployed to the v5 service. Browser preview access was unavailable; automated client/engine checks are documented in the local v6 report.
+
+## Inspection and manual orders
+
+Select a friendly unit or tower for live HP, damage, range, reload, current order and exact next-upgrade changes. Brood Carriers show living offspring/capacity and spawn countdown. With no friendly selection, clicking a visible enemy inspects it.
+
+Click a visible enemy with a selection to focus it. Move and fight and Move, ignore enemies choose destination behavior. Ignore enemy excludes a chosen target from direct targeting until cleared or explicitly focused again; incidental splash and passive effects can still affect it. Attack during current movement changes the stance while travelling.
+
+Open Saved routes and shortcuts, record up to 32 waypoints, choose a letter or digit and whether to fight, then save. Select troops and press that key. Bound route keys take priority over old shop/camera shortcuts only with mobile troops selected; arrow keys always pan. Routes end in Hold and are kept with the match/save. Auto, Hold and new orders replace current routes. New maps start with no routes. Routes are private to their player seat and are not shared with the opponent. Focus orders use current vision and last visible positions only.
+
+The full local backend validates these commands. The public v6 frontend still links to the existing v5 multiplayer service; use the local full v6 project or provision a separate v6 backend to test these orders in PvP. This update does not deploy the development gameplay to live v5.
