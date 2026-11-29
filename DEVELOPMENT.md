@@ -27,3 +27,7 @@ The full local backend validates these commands. The public v6 frontend still li
 ## GitHub Pages
 
 The separate v6 solo website is published under /frontier/v6/ alongside stable v5 at /frontier/. Browser saves, Crown wallets, settings, replay databases and room-session keys are isolated for v6. The v6 files in the main branch are a publication copy of the codex/v6 frontend. Do not copy backend/admin source into that public folder.
+
+## Follow orders
+
+Select troops, choose Follow friendly unit, then click a living friendly mobile leader. A selected leader is automatically excluded from its followers. Followers keep roughly two tiles away, defend themselves by default and honor the current-movement attack toggle. New orders, Auto or Hold replace Follow; a dead leader makes followers Hold. Friendly follow chains are allowed, but loops, enemy leaders and buildings are rejected. Follow targets are included only in the owning player’s snapshot.
