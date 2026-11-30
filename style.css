@@ -27,3 +27,5 @@ body{font-family:system-ui,sans-serif;font-size:14px}button,input,select{min-hei
 .ember-status{margin:0;padding:12px 16px;border-bottom:1px solid #9d583c;background:#622e242b;color:#f5be87;font-size:12px;line-height:1.6}
 
 .game-menu{position:relative}.game-menu>summary{list-style:none;padding:9px 14px;border:1px solid #51634d;border-radius:7px;font-size:13px;color:#e1e8d5}.game-menu>summary::-webkit-details-marker{display:none}.game-menu[open]>summary{background:#344332}.game-menu>div{position:absolute;right:0;top:calc(100% + 8px);width:200px;display:grid;gap:5px;padding:10px;background:#19291ff5;border:1px solid #51634d;border-radius:10px;box-shadow:0 12px 36px #0008}.game-menu>div button{width:100%;text-align:left;min-height:38px;font-size:13px}#titleMore button,#titleCollection button{min-height:42px}
+
+header{z-index:20}.game-menu>div{z-index:30}.upgrade-blocker{color:#e6bc86!important;font-size:12px!important;margin:8px 0 12px;min-height:1.4em}
