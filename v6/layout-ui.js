@@ -10,8 +10,8 @@
  const recruit=section('recruitWorkspace'),build=section('buildWorkspace'),upgrades=section('upgradesWorkspace'),orders=section('ordersWorkspace');
  const upgradeButton=el('openUpgrades');upgradeButton.textContent='Upgrades';nav.append(upgradeButton);
  const orderButton=document.createElement('button');orderButton.id='ordersTab';orderButton.textContent='Orders';nav.append(orderButton);
- const batch=document.querySelector('.batch-deploy'),sniper=el('sniperBuildControls'),catalog=el('catalog');
- const catalogHost=section('catalogWorkspace');catalogHost.append(batch,sniper,catalog);recruit.append(catalogHost);
+ const batch=document.querySelector('.batch-deploy'),sniper=el('sniperBuildControls'),catalogElement=el('catalog');
+ const catalogHost=section('catalogWorkspace');catalogHost.append(batch,sniper,catalogElement);recruit.append(catalogHost);
  const orderHeading=el('select').parentElement;orders.append(orderHeading,el('inspectionPanel'),el('manualOrders'),document.querySelector('.orderbar'));
  upgrades.append(el('upgradeMenu'),el('sniperUpgradeControls'));nav.after(recruit,build,upgrades,orders);
  const hint=document.createElement('p');hint.className='workspace-hint';hint.textContent='Select troops on the map to inspect them and issue orders.';orders.prepend(hint);
@@ -31,5 +31,6 @@
  const emberHint=el('emberHint');el('difficulty').addEventListener('change',()=>{emberHint.hidden=el('difficulty').value!=='Ember'});
 const emberStatus=document.createElement('p');emberStatus.className='ember-status';aside.prepend(emberStatus);
 window.FrontierEmberUI={refresh(){emberStatus.hidden=!emberActive();if(emberActive()){const s=state.ember;emberStatus.textContent='THE LAST EMBER · Wave '+(s?.wave||0)+' · Next ash wave '+Math.max(0,Math.ceil((s?.nextWave||55)-state.time))+'s'}}};window.FrontierEmberUI.refresh();
-window.FrontierLayout={showShopTab:index=>choose(index)};
+const privacyLink=document.querySelector('a[href="privacy.html"]');if(privacyLink){privacyLink.style.cssText='font-size:12px;flex-shrink:0;margin-left:12px';document.querySelector('footer').append(privacyLink)}
+ window.FrontierLayout={showShopTab:index=>choose(index)};
 })();
