@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const storageKey = 'frontier-v6-crowns-v1';
-  const silverRewards = Object.freeze({Easy: 1, Normal: 10, Hard: 75, Brutal: 300, Impossible: 1200, God: 6000, Wrath: 3000});
+  const silverRewards = Object.freeze({Easy: 1, Normal: 10, Hard: 75, Brutal: 300, Impossible: 1200, God: 6000, Wrath: 3000, Frosty: 500, Ember: 500});
   const items = Object.freeze({
     war:{name:'War mode',kind:'mode',price:500},
     'banner-chevron':{name:'Chevron banner',kind:'banner',price:10},
