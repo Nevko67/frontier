@@ -1,0 +1,17 @@
+'use strict';
+(()=>{
+ const guide=document.getElementById('guide'),chapters=window.FrontierHandbookChapters;if(!guide||!chapters?.length)return;
+ guide.classList.add('frontier-handbook');guide.setAttribute('aria-label','Frontier field handbook');const close=document.getElementById('closeGuide');
+ const heading=document.createElement('div');heading.className='handbook-heading';heading.innerHTML='<div class="handbook-kicker">FRONTIER v6 / FIELD HANDBOOK</div><h2>Know your next move.</h2><p>Learn the rules. Find your style. Build your own winning strategy.</p>';
+ const nav=document.createElement('div');nav.className='handbook-nav';nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Handbook chapters');
+ const body=document.createElement('div');body.className='handbook-content';const labels=['Beginner','Intermediate','Playstyles','Master','66 branches'];
+ const panels=chapters.map((chapter,i)=>{const button=document.createElement('button'),panel=document.createElement('section');button.id='handbookTab-'+chapter.id;button.textContent=labels[i];button.setAttribute('role','tab');button.setAttribute('aria-controls','handbookPanel-'+chapter.id);panel.id='handbookPanel-'+chapter.id;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);panel.innerHTML=chapter.html;button.onclick=()=>choose(i);button.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const n=e.key==='Home'?0:e.key==='End'?chapters.length-1:(i+(e.key==='ArrowRight'?1:-1)+chapters.length)%chapters.length;choose(n);nav.children[n].focus()};nav.append(button);body.append(panel);return panel});
+ function choose(index){panels.forEach((p,i)=>{p.hidden=i!==index;const b=nav.children[i];b.classList.toggle('active',i===index);b.tabIndex=i===index?0:-1;b.setAttribute('aria-selected',String(i===index))});body.scrollTop=0}
+ const footer=document.createElement('div');footer.className='handbook-footer';const note=document.createElement('span');note.textContent='Rules checked against v6 · Rankings reflect developer strategy preferences';footer.append(note,close);guide.replaceChildren(heading,nav,body,footer);
+ for(const table of body.querySelectorAll('table')){const wrap=document.createElement('div');wrap.className='handbook-table';wrap.tabIndex=0;wrap.setAttribute('aria-label','Scrollable strategy reference table');table.before(wrap);wrap.append(table)}
+ for(const button of body.querySelectorAll('[data-guide-go]'))button.onclick=()=>choose(chapters.findIndex(c=>c.id===button.dataset.guideGo));
+ const search=document.getElementById('handbookSearch'),matches=document.getElementById('handbookMatches'),rows=[...panels[4].querySelectorAll('tbody tr')];
+ function filter(){const q=search.value.trim().toLocaleLowerCase();let count=0;for(const row of rows){row.hidden=q!==''&&!row.textContent.toLocaleLowerCase().includes(q);if(!row.hidden)count++}matches.textContent=count?count+' of '+rows.length+' unit and structure rows shown · three branches per row':'No matching branches. Try a unit name or a different effect.'}search.oninput=filter;filter();choose(0);
+ const intro=document.getElementById('intro');if(intro){const button=document.createElement('button');button.id='introGuide';button.textContent='Guide & handbook';button.onclick=()=>document.getElementById('help').click();(document.getElementById('titleMore')||intro).append(button)}
+ window.FrontierHandbook={openChapter(id){const i=chapters.findIndex(c=>c.id===id);if(i>=0)choose(i)}};
+})();
