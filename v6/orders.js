@@ -46,7 +46,7 @@ function manualOrdersTick(){
   }
   if(e.order==='focus'){
    const target=visibleOrderTarget(e.side,e.focusTarget);
-   if(target){e.lastTargetPosition={x:target.x,y:target.y};e.goal={...e.lastTargetPosition};if(dist(e,target)<=attackRange(e)){e.path=[];continue}}
+   if(target){e.lastTargetPosition={x:target.x,y:target.y};e.goal={...e.lastTargetPosition};if(targetDistance(e,target)<=attackRange(e)){e.path=[];continue}}
    else if(!TYPES[e.type].speed||!e.lastTargetPosition||dist(e,e.lastTargetPosition)<.45||state.visible[e.side][idx(e.lastTargetPosition.x,e.lastTargetPosition.y)]&&dist(e,e.lastTargetPosition)<=attackRange(e)){clearManualOrder(e);e.order='hold';e.path=[];e.goal=null;continue}
    if(TYPES[e.type].speed&&state.time>=(e.orderRepathAt||0)){e.path=pathfind(e,e.goal,e.orderBlocked||{});e.orderRepathAt=state.time+.5}
   }
