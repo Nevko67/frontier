@@ -6,6 +6,8 @@ const DIFFICULTY={Storm:{income:1,interval:2.5,batch:3,attack:11,reserve:2,scout
 function botDifficulty(side=1){const difficulty=state.spectator?state.botDifficulties[side]:state.difficulty,cfg=DIFFICULTY[difficulty]||DIFFICULTY.Normal;if(difficulty!=='Brutal'||state.pvp)return cfg;const t=Math.max(0,state.time),opening=Math.min(1,t/90),ramp=Math.min(1,Math.max(0,(t-90)/330));return {...cfg,income:.9+.2*opening+.9*ramp,goldIncome:t<90?.95+.15*opening:1.1+.9*ramp,interval:3.2-.6*opening-1.5*ramp,batch:t<90?2:t<240?3:t<420?4:5,attack:t<90?14:Math.round(12-4*ramp),reserve:2,scouts:4}}
 
 const TYPES={
+ cloudweaver:{name:'Cloudweaver',mark:'H',icon:'✧',storm:true,enemyOnly:true,hp:100,dmg:0,speed:3,range:0,vision:9,claim:2,cost:[0,0,0,0]},
+ thunderRam:{name:'Thunder Ram',mark:'R',icon:'ϟ',storm:true,enemyOnly:true,hp:260,dmg:0,speed:2.4,range:7,vision:10,claim:2,cost:[0,0,0,0]},
  tempestVanguard:{name:'Tempest Vanguard',mark:'V',icon:'ϟ',storm:true,enemyOnly:true,hp:180,dmg:0,speed:3.2,range:1.5,vision:9,claim:2,stormContact:12,cost:[0,0,0,0]},
  thunderAcolyte:{name:'Thunder Acolyte',mark:'A',icon:'ϟ',storm:true,enemyOnly:true,hp:75,dmg:0,speed:2.8,range:6,vision:9,claim:2,cost:[0,0,0,0]},
  winterWind:{name:'Winter Wind',mark:'W',icon:'ϟ',storm:true,enemyOnly:true,hp:8000,dmg:0,speed:6,range:8,vision:12,claim:3,cost:[0,0,0,0]},
@@ -78,13 +80,19 @@ function makeGame(seed=Date.now()>>>0,gameMode=$('gameMode')?.value,difficulty=$
  for(let k=0;k<80;k++){let x=4+Math.floor(r()*(N-8)),y=4+Math.floor(r()*(N-8)),mx=N-1-x,my=N-1-y;
   if(features[idx(x,y)]!==3&&features[idx(mx,my)]!==3&&reachable[idx(x,y)]&&reachable[idx(mx,my)]&&Math.hypot(x-mx,y-my)>6&&sites.every(n=>Math.min(Math.hypot(n.x-(x+.5),n.y-(y+.5)),Math.hypot(n.x-(mx+.5),n.y-(my+.5)))>6)){site(x,y,k%4);site(mx,my,k%4)}}
  state={version:1,mapSize:N,gameMode:gameMode==='war'?'war':'classic',mapLayout:chosenLayout,seed,time:0,terrain:Array.from(terrain),features:Array.from(features),sites,entities:[],money:[[260,150,100,75],[260,150,100,75]],owner:Array(SIZE).fill(-1),supply:[[],[]],visible:[[],[]],explored:[Array(SIZE).fill(0),Array(SIZE).fill(0)],memory:[{},{}],difficulty,frostUpgradesUnlocked:!!window.FrontierAvailability?.frostyEnabled,research:[{},{}],botClock:0,worldClock:0,saveClock:0,ended:false,events:[]};
- frostyMap();emberMap();stormMap();spawn(0,'castle',8.5,8.5);spawn(1,'castle',N-8.5,N-8.5);for(let s=0;s<2;s++)for(let k=0;k<3;k++)spawn(s,k===2?'scout':'soldier',s?N-12.5-k:12.5+k,s?N-10.5:10.5);if(wrathActive()){state.money[0].fill(1e9);wrathTick()}recalculate();return state;
+ frostyMap();emberMap();stormMap();spawn(0,'castle',8.5,8.5);spawn(1,'castle',N-8.5,N-8.5);for(let s=0;s<2;s++)for(let k=0;k<3;k++)spawn(s,k===2?'scout':'soldier',s?N-12.5-k:12.5+k,s?N-10.5:10.5);if(wrathActive()){state.money[0].fill(1e9);wrathTick()}stormSetup();recalculate();return state;
 }
 
 // Exclusive: Winter Wind. Seeded decisions and all durations use simulation seconds.
 const STORM_BEAT=60/138;
 function stormActive(){return !state.pvp&&(state.difficulty==='Storm'||state.spectator&&state.spectatorStage==='Storm')}
 function stormMap(){if(stormActive()&&!state.storm)state.storm={nextWave:30,wave:0,bossAt:180,bossSpawned:false,bossDefeated:false,trails:[],bolts:[]}}
+function stormSetup(){
+ if(!stormActive())return;stormMap();const s=state.storm;if(s.armyVersion===1)return;s.armyVersion=1;
+ const side=challengeEnemy();state.entities=state.entities.filter(e=>e.side!==side||e.type==='castle'||TYPES[e.type].storm);
+ for(const [slot,type] of ['tempestVanguard','tempestVanguard','thunderAcolyte'].entries()){const e=stormSpawn(type);if(e){const castle=state.entities.find(a=>a.side===side&&a.type==='castle')||{x:side?N-8.5:8.5,y:side?N-8.5:8.5},angle=slot*Math.PI*2/3;e.x=Math.max(.5,Math.min(N-.5,castle.x+Math.cos(angle)*3));e.y=Math.max(.5,Math.min(N-.5,castle.y+Math.sin(angle)*3));e.stormSentry=true;e.stormHome={x:e.x,y:e.y}}}
+ event('Winter Wind: the storm legion guards the opposing crown. Normal bot recruitment is disabled.');
+}
 function stormShock(e,seconds=2){e.shockUntil=Math.max(e.shockUntil||0,state.time+seconds)}
 function stormDamageThreshold(e){
  if(!stormActive()||e.type!=='winterWind')return;
@@ -96,25 +104,26 @@ function stormHit(attacker,target){if(!stormActive())return;if(target.type==='wi
 function stormSpawn(type,n=1){const side=challengeEnemy(),origin=state.entities.find(e=>e.side===side&&e.type==='castle'&&e.hp>0)||{x:side?N-8.5:8.5,y:side?N-8.5:8.5};let first=null;for(let k=0;k<n&&state.entities.length<500;k++){const angle=(state.storm.wave*1.7+k*2.4),e=spawn(side,type,Math.max(.5,Math.min(N-.5,origin.x+Math.cos(angle)*3)),Math.max(.5,Math.min(N-.5,origin.y+Math.sin(angle)*3)));e.auto=false;e.order='hold';e.stormForm=1;e.stormPulseAt=state.time;e.stormTrailAt=state.time;if(!first)first=e}return first}
 function stormBoss(){const s=state.storm;if(s.bossSpawned||state.entities.length>=500)return;s.bossSpawned=true;const boss=stormSpawn('winterWind');if(!boss){s.bossSpawned=false;return}event('WINTER WIND arrives. Two health bars. Charge, strike — 138 BPM.');toast('Winter Wind has arrived!')}
 function stormTick(dt){
- if(!stormActive())return;stormMap();const s=state.storm,now=state.time;
+ if(!stormActive())return;stormSetup();const s=state.storm,now=state.time;
  s.trails=s.trails.filter(t=>t.until>now);s.bolts=s.bolts.filter(b=>b.until>now);
- if(!s.bossDefeated&&now>=s.nextWave){s.wave++;s.nextWave=now+(now<90?24:20);stormSpawn('stormSpirit',Math.min(5,2+Math.floor(s.wave/3)));stormSpawn('tempestVanguard',s.wave>=7?2:1);if(s.wave>=2)stormSpawn('thunderAcolyte',s.wave>=8?2:1);event('Storm advance · wave '+s.wave+' · '+(s.wave>=2?'Spirits, Vanguard and Acolytes':'Spirits and Vanguard'))}
+ if(!s.bossDefeated&&now>=s.nextWave){s.wave++;s.nextWave=now+(now<90?24:20);stormSpawn('stormSpirit',Math.min(5,2+Math.floor(s.wave/3)));stormSpawn('tempestVanguard',s.wave>=7?2:1);if(s.wave>=2)stormSpawn('thunderAcolyte',s.wave>=8?2:1);if(s.wave>=3&&s.wave%2===1)stormSpawn('cloudweaver');if(s.wave>=4&&s.wave%2===0)stormSpawn('thunderRam',s.wave>=8?2:1);event('Storm advance · wave '+s.wave+' · '+(s.wave>=2?'the storm legion advances':'Spirits and Vanguard'))}
  if(!s.bossSpawned&&now>=s.bossAt)stormBoss();
  for(const e of state.entities){if(e.hp<=0||e.side!==challengeSide())continue;if(e.shockUntil>now)applyUpgradeDamage(e,4*dt);if(s.trails.some(t=>t.side!==e.side&&dist(e,t)<=.65)){applyUpgradeDamage(e,8*dt);stormShock(e,.6)}for(const b of s.bolts)if(b.side!==e.side&&dist(e,b.to)<.65)applyUpgradeDamage(e,8*dt)}
- const mobs=state.entities.filter(e=>TYPES[e.type].storm&&e.hp>0);
+ const mobs=state.entities.filter(e=>TYPES[e.type].storm&&e.hp>0),healing=new Map();
  for(const e of mobs){
   const boss=e.type==='winterWind',second=boss&&e.stormForm===2;if(e.transformUntil>now)continue;e.stormPulseAt??=now;
-  if(boss)e.hp=Math.min(TYPES.winterWind.hp,e.hp+(second?24:12)*dt);
-  const enemies=state.entities.filter(o=>o.hp>0&&o.side!==e.side&&!phased(o)&&state.visible[e.side][idx(o.x,o.y)]&&dist(o,e)<=(boss?10:8));
-  enemies.sort((a,b)=>((boss&&!TYPES[a.type].speed?-3:0)+dist(a,e))-((boss&&!TYPES[b.type].speed?-3:0)+dist(b,e))||a.id-b.id);
+  if(e.type==='cloudweaver'&&!phased(e)){const wounded=mobs.filter(a=>a.side===e.side&&a.id!==e.id&&a.type!=='winterWind'&&a.hp<upgradeStats(a).hp&&!phased(a)&&dist(e,a)<=4).sort((a,b)=>a.hp/upgradeStats(a).hp-b.hp/upgradeStats(b).hp||a.id-b.id).slice(0,4);for(const ally of wounded)healing.set(ally.id,6*dt)}if(boss)e.hp=Math.min(TYPES.winterWind.hp,e.hp+(second?24:12)*dt);
+  const enemies=state.entities.filter(o=>o.hp>0&&o.side!==e.side&&!phased(o)&&state.visible[e.side][idx(o.x,o.y)]&&dist(o,e)<=(boss?10:8)&&(!e.stormSentry||dist(o,e.stormHome)<=10));
+  enemies.sort((a,b)=>(((boss||e.type==='thunderRam')&&!TYPES[a.type].speed?-3:0)+dist(a,e))-(((boss||e.type==='thunderRam')&&!TYPES[b.type].speed?-3:0)+dist(b,e))||a.id-b.id);
   if(now>=(e.stormThinkAt||0)){e.stormThinkAt=now+STORM_BEAT;e.stormTarget=enemies[0]?.id;if(!e.stormTarget&&(!e.stormGoal||dist(e,e.stormGoal)<1)){e.stormRoams=(e.stormRoams||0)+1;const r=rng((state.seed^Math.imul(e.id,971)^Math.imul(e.stormRoams,8191))>>>0);e.stormGoal=boss?{x:3+r()*(N-6),y:3+r()*(N-6)}:{x:(e.side?8.5:N-8.5)+(r()-.5)*5,y:(e.side?8.5:N-8.5)+(r()-.5)*5}}}
-  const target=enemies.find(o=>o.id===e.stormTarget)||enemies[0],goal=target||e.stormGoal;
-  if(goal){const d=dist(e,goal),stop=target?(boss?4:e.type==='thunderAcolyte'?5:1.2):.2,step=Math.min(Math.max(0,d-stop),TYPES[e.type].speed*dt);if(d&&step){e.x=Math.max(.5,Math.min(N-.5,e.x+(goal.x-e.x)/d*step));e.y=Math.max(.5,Math.min(N-.5,e.y+(goal.y-e.y)/d*step))}}
+  const target=enemies.find(o=>o.id===e.stormTarget)||enemies[0],escort=e.type==='cloudweaver'?mobs.filter(a=>a.side===e.side&&a.id!==e.id&&a.type!=='cloudweaver'&&a.type!=='winterWind'&&dist(e,a)<12).sort((a,b)=>Number(a.stormSentry)-Number(b.stormSentry)||dist(e,a)-dist(e,b)||a.id-b.id)[0]:null,goal=e.stormSentry&&!target?e.stormHome:escort||target||e.stormGoal;
+  if(goal){const d=dist(e,goal),stop=escort?2:target?(boss?4:e.type==='thunderAcolyte'?5:e.type==='thunderRam'?6:1.2):.2,step=Math.min(Math.max(0,d-stop),TYPES[e.type].speed*dt);if(d&&step){e.x=Math.max(.5,Math.min(N-.5,e.x+(goal.x-e.x)/d*step));e.y=Math.max(.5,Math.min(N-.5,e.y+(goal.y-e.y)/d*step))}}
   if(boss&&now>=(e.stormTrailAt||0)){e.stormTrailAt=now+.3;s.trails.push({x:e.x,y:e.y,side:e.side,until:now+3});if(s.trails.length>120)s.trails.shift()}
   if(boss&&now>=e.stormPulseAt){e.stormPulseAt+=STORM_BEAT;if(e.stormPulseAt<now)e.stormPulseAt=now+STORM_BEAT;e.stormCharging=!e.stormCharging;if(e.stormCharging){e.stormChargeAt=now}else if(target&&dist(e,target)<=8){applyUpgradeDamage(target,second?85:65);stormShock(target);s.bolts.push({from:{x:e.x,y:e.y},to:{x:target.x,y:target.y},side:e.side,until:now+(second?.4:.14)});if(dist(e,target)<=1.5)stormShock(target)}}
-  if(e.type==='thunderAcolyte'){if(target&&dist(e,target)<=6&&now>=(e.stormShotAt||0)){e.stormShotAt=now+STORM_BEAT*4;applyUpgradeDamage(target,18);stormShock(target,1.2);s.bolts.push({from:{x:e.x,y:e.y},to:{x:target.x,y:target.y},side:e.side,until:now+.14})}}else if(!boss)for(const o of enemies)if(dist(e,o)<=1.5){applyUpgradeDamage(o,(TYPES[e.type].stormContact||8)*dt);stormShock(o,.8)}
+  if(e.type==='thunderRam'){if(target&&dist(e,target)<=7&&now>=(e.stormShotAt||0)){e.stormShotAt=now+STORM_BEAT*8;applyUpgradeDamage(target,TYPES[target.type].speed?12:36);stormShock(target,1);for(const other of enemies)if(other.id!==target.id&&TYPES[other.type].speed&&dist(other,target)<=1.2){applyUpgradeDamage(other,6);stormShock(other,.8)}s.bolts.push({from:{x:e.x,y:e.y},to:{x:target.x,y:target.y},side:e.side,until:now+.25})}}else if(e.type==='thunderAcolyte'){if(target&&dist(e,target)<=6&&now>=(e.stormShotAt||0)){e.stormShotAt=now+STORM_BEAT*4;applyUpgradeDamage(target,18);stormShock(target,1.2);s.bolts.push({from:{x:e.x,y:e.y},to:{x:target.x,y:target.y},side:e.side,until:now+.14})}}else if(!boss&&e.type!=='cloudweaver')for(const o of enemies)if(dist(e,o)<=1.5){applyUpgradeDamage(o,(TYPES[e.type].stormContact||8)*dt);stormShock(o,.8)}
   if(second){for(const o of enemies)if(dist(e,o)<=5){applyUpgradeDamage(o,(!TYPES[o.type].speed&&o.type!=='castle'?80:24)*dt);stormShock(o,.8);if(TYPES[o.type].speed){const d=Math.max(.01,dist(o,e)),x=Math.max(.5,Math.min(N-.5,o.x+(o.x-e.x)/d*5*dt)),y=Math.max(.5,Math.min(N-.5,o.y+(o.y-e.y)/d*5*dt));if(walk(x,y)){o.x=x;o.y=y}}}if(now>=(e.stormSummonAt||0)){e.stormSummonAt=now+8;for(let k=0;k<2&&state.entities.length<500;k++){const child=spawn(e.side,'stormSpirit',Math.max(.5,Math.min(N-.5,e.x+(k?1:-1)*2)),e.y);child.auto=false;child.stormPulseAt=now}}}
  }
+ for(const [id,amount]of healing){const ally=mobs.find(e=>e.id===id);if(ally&&ally.hp>0&&!phased(ally))ally.hp=Math.min(upgradeStats(ally).hp,ally.hp+amount)}
 }
 function stormCastleDeaths(all){
  if(!stormActive())return false;stormMap();const s=state.storm,side=challengeSide(),castle=all.find(e=>e.side===side&&e.type==='castle'&&e.hp>0),enemy=all.find(e=>e.side!==side&&e.type==='castle'&&e.hp>0);
@@ -124,7 +133,7 @@ function stormCastleDeaths(all){
  return true;
 }
 function drawStormEntity(e,p,z){
- if(e.type==='tempestVanguard'||e.type==='thunderAcolyte'){drawStormTrooper(e,p,z);return}const boss=e.type==='winterWind',second=boss&&e.stormForm===2,transform=Math.max(0,(e.transformUntil||0)-state.time),r=z*(boss?(second?1.7:1):.42)*(transform?(transform>1.1?Math.max(.12,(transform-1.1)/1.1):.12+.88*(1-transform/1.1)):1),angle=state.time*(second?3:2)+(transform?Math.sin(state.time*70)*.2:0);
+ if(['tempestVanguard','thunderAcolyte','cloudweaver','thunderRam'].includes(e.type)){drawStormTrooper(e,p,z);return}const boss=e.type==='winterWind',second=boss&&e.stormForm===2,transform=Math.max(0,(e.transformUntil||0)-state.time),r=z*(boss?(second?1.7:1):.42)*(transform?(transform>1.1?Math.max(.12,(transform-1.1)/1.1):.12+.88*(1-transform/1.1)):1),angle=state.time*(second?3:2)+(transform?Math.sin(state.time*70)*.2:0);
  ctx.save();ctx.translate(p.x,p.y);const glow=ctx.createRadialGradient(0,0,r*.4,0,0,r*1.7);glow.addColorStop(0,'#70bfff30');glow.addColorStop(1,'#70bfff00');ctx.fillStyle=glow;ctx.beginPath();ctx.arc(0,0,r*1.7,0,Math.PI*2);ctx.fill();ctx.fillStyle='#17212b';ctx.beginPath();ctx.arc(0,0,r*.73,0,Math.PI*2);ctx.fill();
  for(let i=0;i<3;i++){ctx.strokeStyle=i?'#79aecd':'#a5ddff';ctx.lineWidth=boss?2:1;ctx.beginPath();ctx.arc(0,0,r*(.6+i*.19),angle+i*2.1,angle+i*2.1+1.5);ctx.stroke()}
  ctx.fillStyle=e.stormCharging?'#fff':'#fff9cf';ctx.beginPath();const core=e.stormCharging?.37:.3;ctx.moveTo(0,-r*core);ctx.lineTo(r*.22,0);ctx.lineTo(0,r*core);ctx.lineTo(-r*.22,0);ctx.closePath();ctx.fill();
@@ -374,13 +383,13 @@ function makeBotMatch(seed,blue='Hard',red='Brutal',gameMode='classic',options={
  if(!['standard','Frosty','Wrath','Ember','Storm'].includes(stage)||![0,1].includes(challenged))throw Error('Choose a valid map and challenged bot.');
  if(!Array.isArray(starting)||starting.length!==2||starting.some(v=>v!==null&&!validSpectatorResources(v)))throw Error('Resources must be four whole numbers from 0 to 1000000000 for each bot.');
  makeGame(seed,gameMode,'Normal',options.mapLayout);state.spectator=true;state.spectatorStage=stage;state.challengeSide=challenged;state.botDifficulties=[blue,red];state.botStates=[{},{}];state.botClocks=[0,0];state.botOrder=0;state.resourceOverrides=[false,false];state.spectatorEdits=[];
- if(frostyActive())frostyMap();if(emberActive())emberMap();if(stormActive())stormMap();if(wrathActive())wrathTick();
+ if(frostyActive())frostyMap();if(emberActive())emberMap();if(stormActive()){stormMap();stormSetup()}if(wrathActive())wrathTick();
  for(const side of [0,1])if(starting[side]!==null)setSpectatorResources(side,starting[side]);
  for(const e of state.entities)e.auto=false;recalculate();return state;
 }
 function botPlan(side=1){
  const foe=1-side,brain=state.spectator?(state.botStates[side]||(state.botStates[side]={})):state,difficulty=state.spectator?state.botDifficulties[side]:state.difficulty,directionScore=p=>side===1?p.x+p.y:2*N-p.x-p.y;
- if(wrathActive()&&(!state.spectator||side===challengeEnemy()))return;upgradeBotPurchases(side);
+ if(stormActive()&&side===challengeEnemy())return;if(wrathActive()&&(!state.spectator||side===challengeEnemy()))return;upgradeBotPurchases(side);
  const godMode=difficulty==='God';
  if(godMode&&!(state.spectator&&state.resourceOverrides?.[side]))state.money[side].fill(1e9);
  const cfg=botDifficulty(side),own=state.entities.filter(e=>e.side===side),base=own.find(e=>e.type==='castle');if(!base)return;
@@ -684,7 +693,7 @@ function drawTerrainFeature(feature,p,z){const style=window.FrontierAppearance?.
 if(feature===1&&z>=8){ctx.fillStyle='#10241e66';ctx.beginPath();ctx.ellipse(p.x+z*.55,p.y+z*.83,z*.4,z*.14,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#26543a';for(const dx of [.28,.68]){ctx.beginPath();ctx.moveTo(p.x+z*(dx-.2),p.y+z*.8);ctx.lineTo(p.x+z*dx,p.y+z*.15);ctx.lineTo(p.x+z*(dx+.2),p.y+z*.8);ctx.fill()}}else if(feature===2){ctx.fillStyle='#88c5c960';ctx.fillRect(p.x+z*.15,p.y+z*.32,z*.55,Math.max(1,z*.045));ctx.fillRect(p.x+z*.38,p.y+z*.7,z*.5,Math.max(1,z*.035))}else if(feature===3){ctx.fillStyle='#a88e62';ctx.fillRect(p.x,p.y+z*.12,z,z*.76);ctx.strokeStyle='#534c38';ctx.lineWidth=1;for(let k=1;k<4;k++){ctx.beginPath();ctx.moveTo(p.x+z*k/4,p.y+z*.12);ctx.lineTo(p.x+z*k/4,p.y+z*.88);ctx.stroke()}}else if(feature===4&&z>9){ctx.fillStyle='#9b9b7944';ctx.fillRect(p.x+z*.2,p.y+z*.25,z*.25,z*.18);ctx.fillRect(p.x+z*.6,p.y+z*.65,z*.2,z*.15)}}
 // Cosmetic silhouettes only: combat size, health, ranges and movement stay in TYPES.
 function drawExclusiveDetails(e,p,z){
- const t=TYPES[e.type],frost=frostyActive()&&e.side===challengeEnemy()&&t.speed&&!t.enemyOnly;
+ if(e.type==='castle'&&stormActive()&&e.side===challengeEnemy()){drawStormCitadel(e,p,z);return}const t=TYPES[e.type],frost=frostyActive()&&e.side===challengeEnemy()&&t.speed&&!t.enemyOnly;
  if(!t.divine&&!['emberling','ashWarden','warden'].includes(e.type)&&!frost)return;
  const rect=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(p.x+x*z,p.y+y*z,w*z,h*z)},line=(pts,color,w=.04)=>{ctx.strokeStyle=color;ctx.lineWidth=Math.max(1,z*w);ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(p.x+x*z,p.y+y*z):ctx.moveTo(p.x+x*z,p.y+y*z));ctx.stroke()},poly=(pts,color)=>{ctx.fillStyle=color;ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(p.x+x*z,p.y+y*z):ctx.moveTo(p.x+x*z,p.y+y*z));ctx.closePath();ctx.fill()};
  ctx.save();
@@ -720,7 +729,21 @@ function drawExclusiveDetails(e,p,z){
  ctx.restore();
 }
 
+function drawStormSupport(e,p,z){
+ const healer=e.type==='cloudweaver',rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(p.x+x*z,p.y+y*z,w*z,h*z)},line=(pts,c,w=.04)=>{ctx.strokeStyle=c;ctx.lineWidth=Math.max(1,z*w);ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(p.x+x*z,p.y+y*z):ctx.moveTo(p.x+x*z,p.y+y*z));ctx.stroke()};ctx.save();
+ ctx.fillStyle='#a1dbff15';ctx.beginPath();ctx.ellipse(p.x,p.y,z*.7,z*.48,0,0,Math.PI*2);ctx.fill();
+ if(healer){ctx.fillStyle='#4f697f';ctx.beginPath();ctx.moveTo(p.x,p.y-z*.55);ctx.lineTo(p.x+z*.3,p.y+z*.29);ctx.lineTo(p.x,p.y+z*.17);ctx.lineTo(p.x-z*.3,p.y+z*.29);ctx.closePath();ctx.fill();rect(-.1,-.37,.2,.07,'#dff8ef');line([[-.35,-.16],[0,-.3],[.35,-.16]],'#b4dbe6');line([[0,-.06],[0,.16]],'#b4f0d6',.065);line([[-.1,.05],[.1,.05]],'#b4f0d6',.065);ctx.strokeStyle='#b4f0d6aa';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(p.x,p.y-z*.52,z*.3,z*.1,0,0,Math.PI*2);ctx.stroke()}
+ else{rect(-.49,-.18,.98,.52,'#344a5c');rect(-.54,.24,.23,.2,'#172a37');rect(.31,.24,.23,.2,'#172a37');rect(-.23,-.44,.46,.5,'#65869b');rect(-.14,-.69,.28,.36,'#b2d1d9');rect(-.18,-.74,.36,.12,'#253a4b');rect(-.09,-.72,.18,.08,'#f6edb0');line([[-.35,-.02],[-.15,.13],[.02,-.05],[.2,.13],[.36,-.02]],'#f3e7a3',.06)}
+ ctx.fillStyle='#14201d';ctx.fillRect(p.x-z*.5,p.y+z*.57,z,3);ctx.fillStyle='#dd8376';ctx.fillRect(p.x-z*.5,p.y+z*.57,z*Math.max(0,e.hp/upgradeStats(e).hp),3);ctx.restore();
+}
+function drawStormCitadel(e,p,z){
+ ctx.save();ctx.fillStyle='#293f51';ctx.fillRect(p.x-z*.75,p.y-z*.75,z*1.5,z*1.5);ctx.strokeStyle='#95bfd3';ctx.lineWidth=Math.max(1,z*.04);ctx.strokeRect(p.x-z*.75,p.y-z*.75,z*1.5,z*1.5);ctx.fillStyle='#172b38';ctx.fillRect(p.x-z*.15,p.y+z*.16,z*.3,z*.58);
+ for(const dx of [-.48,0,.48]){ctx.fillStyle='#65879d';ctx.fillRect(p.x+z*(dx-.11),p.y-z*.93,z*.22,z*.5);ctx.fillStyle='#e9edb2';ctx.fillRect(p.x+z*(dx-.04),p.y-z*1.03,z*.08,z*.17)}
+ ctx.strokeStyle='#d8edb2';ctx.lineWidth=Math.max(1,z*.05);ctx.beginPath();ctx.moveTo(p.x+z*.12,p.y-z*.6);ctx.lineTo(p.x-z*.12,p.y-z*.12);ctx.lineTo(p.x+z*.15,p.y-z*.12);ctx.lineTo(p.x-z*.08,p.y+z*.21);ctx.stroke();ctx.restore();
+}
+
 function drawStormTrooper(e,p,z){
+ if(e.type==='cloudweaver'||e.type==='thunderRam'){drawStormSupport(e,p,z);return}
  const caster=e.type==='thunderAcolyte',rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(p.x+x*z,p.y+y*z,w*z,h*z)},line=(pts,c,w=.045)=>{ctx.strokeStyle=c;ctx.lineWidth=Math.max(1,z*w);ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(p.x+x*z,p.y+y*z):ctx.moveTo(p.x+x*z,p.y+y*z));ctx.stroke()};
  ctx.save();ctx.fillStyle='#7fcbff12';ctx.beginPath();ctx.arc(p.x,p.y,z*.65,0,Math.PI*2);ctx.fill();ctx.fillStyle=caster?'#304d65':'#3c5366';ctx.beginPath();ctx.moveTo(p.x-z*.32,p.y+z*.4);ctx.lineTo(p.x-z*.22,p.y-z*.34);ctx.lineTo(p.x,p.y-z*.57);ctx.lineTo(p.x+z*.22,p.y-z*.34);ctx.lineTo(p.x+z*.32,p.y+z*.4);ctx.closePath();ctx.fill();
  rect(-.12,-.35,.24,.06,'#f3edb4');line([[0,-.15],[-.1,.05],[.1,.05],[0,.27]],'#e5e9ac');
@@ -795,6 +818,7 @@ let soloSpeed=1;$('soloSpeed').oninput=()=>{const value=Number($('soloSpeed').va
 window.Frontier={get selectedIds(){return [...selected]},upgradeStats,upgradeRecord,upgradeCost,upgradeError,attackRange,sightRange,purchaseCost,bankRates,makeGame,makeBotMatch,setSpectatorResources,restoreSpectatorResources,tick,command,recalculate,pathfind,get state(){return state},TYPES,
  receive(snapshot){const first=!state.pvp,previous=new Map(state.entities.map(e=>[e.id,e])),now=performance.now();for(const e of snapshot.entities){const old=previous.get(e.id);if(old&&!first){const blend=old.renderFrom?Math.min(1,Math.max(0,(now-old.renderAt)/500)):1;e.renderFrom={x:old.renderFrom?old.renderFrom.x+(old.x-old.renderFrom.x)*blend:old.x,y:old.renderFrom?old.renderFrom.y+(old.y-old.renderFrom.y)*blend:old.y};e.renderAt=now}}if(snapshot.unitStats)for(const [k,v]of Object.entries(snapshot.unitStats))if(TYPES[k])Object.assign(TYPES[k],v);state=snapshot;N=state.mapSize;SIZE=N*N;started=true;paused=false;$('intro').close();$('pause').disabled=true;$('save').disabled=true;$('mapDimensions').textContent=N+' × '+N+' · ONLINE MATCH';if(first){$('lobby')?.close();drawMini.tmp=null;selected.clear();home();catalog()}ui();if(state.ended&&!$('ending').open){$('result').textContent=state.winner===-1?'Draw.':state.winner===0?'Victory.':'Your crown has fallen.';$('resultText').textContent='Online match complete.';$('ending').showModal();window.FrontierCrowns?.awardPvPResult(state)}}
 };
+
 
 
 
