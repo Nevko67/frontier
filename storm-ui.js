@@ -1,0 +1,7 @@
+(()=>{
+ const description='Exclusive: Winter Wind — Storm Spirits arrive after 45 seconds. The roaming boss arrives at 3:00, or 10 seconds after you destroy the enemy castle. Its charge–strike rhythm follows 138 BPM. Break both full health bars and destroy the enemy castle to win. Lightning trails and Shock deal continuous damage. Phase two adds damaging wind, knockback and Spirit summons. No Silver Crown reward is assigned yet.';
+ const hint=document.createElement('p');hint.className='hint';hint.textContent=description;hint.hidden=true;const difficulty=document.getElementById('difficulty');difficulty.after(hint);difficulty.addEventListener('change',()=>hint.hidden=difficulty.value!=='Storm');
+ const panel=document.createElement('p');panel.className='ember-status';panel.hidden=true;document.querySelector('aside').prepend(panel);
+ const guide=document.createElement('p');guide.textContent=description;document.getElementById('guide').append(guide);
+ const previousUI=window.FrontierEmberUI;window.FrontierEmberUI={refresh(){previousUI?.refresh();panel.hidden=!stormActive();if(!stormActive())return;const s=state.storm,b=state.entities.find(e=>e.type==='winterWind'&&e.hp>0);panel.textContent=b?'WINTER WIND · '+(b.transformUntil>state.time?'Reforming':b.stormForm===2?'Second health bar':'First health bar')+' · '+Math.round(b.hp)+' / '+TYPES.winterWind.hp+' HP':s?.bossDefeated?'WINTER WIND DEFEATED · Destroy the enemy castle':'WINTER WIND · Boss in '+Math.max(0,Math.ceil((s?.bossAt||180)-state.time))+'s · Spirit wave '+(s?.wave||0)}};
+})();
