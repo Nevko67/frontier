@@ -102,7 +102,7 @@ function afterUpgradeHit(attacker,target,hits){
 function applyUpgradeDamage(e,damage){
  if(!damage||phased(e))return;const u=upgradeRecord(e),phantom=e.broodVariant==='phantom'||u.level>=4&&(e.type==='thief'&&u.branch===2||e.type==='spawner'&&u.branch===2);
  if(phantom&&!e.phaseUsed){e.phaseUsed=true;e.phaseUntil=state.time+(e.broodVariant==='phantom'?1:u.level===5?3:2);return}
- e.lastHit=state.time;e.hp-=damage*(upgradeStats(e).damageTaken||1)*(e.exposedUntil>state.time?1.15:1);stormDamageThreshold(e);
+ e.lastHit=state.time;e.hp-=damage*(upgradeStats(e).damageTaken||1)*(e.exposedUntil>state.time?1.15:1);stormDamageThreshold(e);waterDamageThreshold(e);
 }
 function upgradeAbilityTick(dt){
  for(const e of state.entities){e.rally=0;e.moveAura=0;e.protection=0;e.attackSlow=0;e.freezeShield=0;e.coldShield=0;if(e.previousPosition)e.travel=(e.travel||0)+dist(e,e.previousPosition);e.previousPosition={x:e.x,y:e.y}}
