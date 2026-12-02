@@ -79,6 +79,7 @@ function upgradeCommand(side,c){
 }
 function broodConfig(e,preview){const u=preview||upgradeRecord(e);if(u.level<4)return {cap:[0,2,4,6][u.level],type:'soldier',interval:8};if(u.branch===2)return {cap:u.level===5?8:6,type:'archer',interval:8,variant:'phantom'};if(u.branch===3)return {cap:u.level===5?6:4,type:'knight',interval:u.level===5?10:12,variant:'guardian'};return {cap:u.level===5?10:8,type:'soldier',interval:8}}
 function damageModifier(attacker,target,damage){
+ if(target.type==='iceSentinel'&&attackRange(attacker)>1.5)damage*=.65;
  const u=upgradeRecord(attacker),v=upgradeRecord(target),high=u.level===5;
  if(attacker.type==='warden')return TYPES[target.type].divine?6/(upgradeStats(target).damageTaken||1):damage;
  if(u.level>=4){if(attacker.type==='knight'&&u.branch===2&&upgradeStats(target).hp>=100)damage*=high?1.7:1.4;if(attacker.type==='rider'&&u.branch===1&&['woodcutter','miner','medic','banner','thief'].includes(target.type))damage*=high?1.8:1.5;
@@ -102,7 +103,7 @@ function afterUpgradeHit(attacker,target,hits){
 function applyUpgradeDamage(e,damage){
  if(!damage||phased(e))return;const u=upgradeRecord(e),phantom=e.broodVariant==='phantom'||u.level>=4&&(e.type==='thief'&&u.branch===2||e.type==='spawner'&&u.branch===2);
  if(phantom&&!e.phaseUsed){e.phaseUsed=true;e.phaseUntil=state.time+(e.broodVariant==='phantom'?1:u.level===5?3:2);return}
- e.lastHit=state.time;e.hp-=damage*(upgradeStats(e).damageTaken||1)*(e.exposedUntil>state.time?1.15:1);stormDamageThreshold(e);waterDamageThreshold(e);
+ e.lastHit=state.time;e.hp-=damage*(upgradeStats(e).damageTaken||1)*(e.exposedUntil>state.time?1.15:1);stormDamageThreshold(e);waterDamageThreshold(e);coldDamageThreshold(e);
 }
 function upgradeAbilityTick(dt){
  for(const e of state.entities){e.rally=0;e.moveAura=0;e.protection=0;e.attackSlow=0;e.freezeShield=0;e.coldShield=0;if(e.previousPosition)e.travel=(e.travel||0)+dist(e,e.previousPosition);e.previousPosition={x:e.x,y:e.y}}
