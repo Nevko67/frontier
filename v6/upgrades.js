@@ -27,7 +27,7 @@ const UPGRADE_PATHS={
 function upgradeRecord(e){return TYPES[e.type].speed?(state.research?.[e.side]?.[e.type]||{level:1,branch:0}):{level:e.upgradeLevel||1,branch:e.upgradeBranch||0}}
 function phased(e){return (e.phaseUntil||0)>state.time}
 function upgradeStats(e,preview){
- const base=TYPES[e.type],u=preview||upgradeRecord(e),level=u.level||1,b=u.branch||0,advanced=level===5;
+ const base=e.type==='lavaLord'?{...TYPES[e.type],hp:e.revolutionaryForm===2?8000:6000,speed:e.revolutionaryForm===2?.25:.35}:TYPES[e.type],u=preview||upgradeRecord(e),level=u.level||1,b=u.branch||0,advanced=level===5;
  if(level===1&&!e.broodVariant&&!e.rally&&!e.attackSlow)return base;
  const t={...base},general=1+.1*(Math.min(level,3)-1);t.hp*=general;if(t.dmg)t.dmg*=general;
  const choose=(a,b)=>advanced?b:a;let reload=1;
@@ -95,7 +95,7 @@ function afterUpgradeHit(attacker,target,hits){
  const u=upgradeRecord(attacker),v=upgradeRecord(target),high=u.level===5;
  if(u.level>=4){
  if(attacker.type==='siege'&&u.branch===3&&!TYPES[target.type].speed||attacker.type==='spawner'&&u.branch===1&&high)target.exposedUntil=state.time+3;
- if(attacker.type==='mage'&&u.branch===1){target.burnUntil=state.time+3;target.burnDps=high?4:2;target.burnSide=attacker.side}
+ if(attacker.type==='mage'&&u.branch===1){igniteTarget(target,attacker.side)}
  if(attacker.type==='mage'&&u.branch===3||attacker.type==='guard'&&u.branch===2||attacker.type==='sniper'&&u.branch===3){target.slowUntil=state.time+3;target.upgradeSlow=high?.5:.7}
  }
  if(v.level>=4&&target.type==='wall'&&v.branch===1&&attackRange(attacker)<2.5)hits.set(attacker.id,(hits.get(attacker.id)||0)+(v.level===5?4:2));
@@ -103,13 +103,13 @@ function afterUpgradeHit(attacker,target,hits){
 function applyUpgradeDamage(e,damage){
  if(!damage||phased(e))return;const u=upgradeRecord(e),phantom=e.broodVariant==='phantom'||u.level>=4&&(e.type==='thief'&&u.branch===2||e.type==='spawner'&&u.branch===2);
  if(phantom&&!e.phaseUsed){e.phaseUsed=true;e.phaseUntil=state.time+(e.broodVariant==='phantom'?1:u.level===5?3:2);return}
- e.lastHit=state.time;e.hp-=damage*(upgradeStats(e).damageTaken||1)*(e.exposedUntil>state.time?1.15:1);stormDamageThreshold(e);waterDamageThreshold(e);coldDamageThreshold(e);
+ e.lastHit=state.time;e.hp-=damage*(upgradeStats(e).damageTaken||1)*(e.exposedUntil>state.time?1.15:1);stormDamageThreshold(e);waterDamageThreshold(e);coldDamageThreshold(e);revolutionaryThreshold(e);
 }
 function upgradeAbilityTick(dt){
  for(const e of state.entities){e.rally=0;e.moveAura=0;e.protection=0;e.attackSlow=0;e.freezeShield=0;e.coldShield=0;if(e.previousPosition)e.travel=(e.travel||0)+dist(e,e.previousPosition);e.previousPosition={x:e.x,y:e.y}}
  const alive=state.entities.filter(e=>e.hp>0);
  for(const e of alive){const u=upgradeRecord(e),high=u.level===5,t=upgradeStats(e);
-  if(e.burnUntil>state.time&&!phased(e))applyUpgradeDamage(e,(e.burnDps||0)*dt);
+  if(e.burnUntil>state.time-dt&&!phased(e)){const burnTime=Math.max(0,Math.min(state.time,e.burnUntil)-Math.max(state.time-dt,e.burnSince??state.time-dt));applyUpgradeDamage(e,(e.burnDps||0)*burnTime)}
   if(phased(e))continue;
   if(u.level>=4){
    if(e.type==='wall'&&u.branch===3&&state.time-(e.lastHit||0)>=(high?3:5))e.hp=Math.min(t.hp,e.hp+(high?14:8)*dt);
