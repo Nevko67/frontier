@@ -86,7 +86,7 @@ function makeGame(seed=Date.now()>>>0,gameMode=$('gameMode')?.value,difficulty=$
  for(let k=0;k<80;k++){let x=4+Math.floor(r()*(N-8)),y=4+Math.floor(r()*(N-8)),mx=N-1-x,my=N-1-y;
   if(features[idx(x,y)]!==3&&features[idx(mx,my)]!==3&&reachable[idx(x,y)]&&reachable[idx(mx,my)]&&Math.hypot(x-mx,y-my)>6&&sites.every(n=>Math.min(Math.hypot(n.x-(x+.5),n.y-(y+.5)),Math.hypot(n.x-(mx+.5),n.y-(my+.5)))>6)){site(x,y,k%4);site(mx,my,k%4)}}
  state={version:1,mapSize:N,gameMode:gameMode==='war'?'war':'classic',mapLayout:chosenLayout,seed,time:0,terrain:Array.from(terrain),features:Array.from(features),sites,entities:[],money:[[260,150,100,75],[260,150,100,75]],owner:Array(SIZE).fill(-1),supply:[[],[]],visible:[[],[]],explored:[Array(SIZE).fill(0),Array(SIZE).fill(0)],memory:[{},{}],difficulty,frostUpgradesUnlocked:!!window.FrontierAvailability?.frostyEnabled,research:[{},{}],botClock:0,worldClock:0,saveClock:0,ended:false,events:[]};
- frostyMap();emberMap();stormMap();spawn(0,'castle',8.5,8.5);spawn(1,'castle',N-8.5,N-8.5);for(let s=0;s<2;s++)for(let k=0;k<3;k++)spawn(s,k===2?'scout':'soldier',s?N-12.5-k:12.5+k,s?N-10.5:10.5);if(wrathActive()){state.money[0].fill(1e9);wrathTick()}stormSetup();waterSetup();melancholySetup();revolutionSetup();recalculate();return state;
+ state.botPersonalities=[null,chooseBotPersonality($('botPersonality')?.value,seed,1)];frostyMap();emberMap();stormMap();spawn(0,'castle',8.5,8.5);spawn(1,'castle',N-8.5,N-8.5);for(let s=0;s<2;s++)for(let k=0;k<3;k++)spawn(s,k===2?'scout':'soldier',s?N-12.5-k:12.5+k,s?N-10.5:10.5);if(wrathActive()){state.money[0].fill(1e9);wrathTick()}stormSetup();waterSetup();melancholySetup();revolutionSetup();recalculate();return state;
 }
 
 // Exclusive: The Endless Torrent. All beats, warnings and currents use simulation time.
@@ -467,17 +467,18 @@ function makeBotMatch(seed,blue='Hard',red='Brutal',gameMode='classic',options={
  const stage=options.stage??'standard',challenged=options.challengeSide??0,starting=options.resources??[null,null];
  if(!['standard','Frosty','Wrath','Ember','Storm','Water'].includes(stage)||![0,1].includes(challenged))throw Error('Choose a valid map and challenged bot.');
  if(!Array.isArray(starting)||starting.length!==2||starting.some(v=>v!==null&&!validSpectatorResources(v)))throw Error('Resources must be four whole numbers from 0 to 1000000000 for each bot.');
- makeGame(seed,gameMode,'Normal',options.mapLayout);state.spectator=true;state.spectatorStage=stage;state.challengeSide=challenged;state.botDifficulties=[blue,red];state.botStates=[{},{}];state.botClocks=[0,0];state.botOrder=0;state.resourceOverrides=[false,false];state.spectatorEdits=[];
+ makeGame(seed,gameMode,'Normal',options.mapLayout);state.spectator=true;state.spectatorStage=stage;state.botPersonalities=(options.personalities||[null,null]).map((p,side)=>chooseBotPersonality(p,seed,side));state.challengeSide=challenged;state.botDifficulties=[blue,red];state.botStates=[{},{}];state.botClocks=[0,0];state.botOrder=0;state.resourceOverrides=[false,false];state.spectatorEdits=[];
  if(frostyActive()){frostyMap();melancholySetup()}if(emberActive()){emberMap();revolutionSetup()}if(stormActive()){stormMap();stormSetup()}if(waterActive())waterSetup();if(wrathActive())wrathTick();
  for(const side of [0,1])if(starting[side]!==null)setSpectatorResources(side,starting[side]);
  for(const e of state.entities)e.auto=false;recalculate();return state;
 }
 function botPlan(side=1){
  const foe=1-side,brain=state.spectator?(state.botStates[side]||(state.botStates[side]={})):state,difficulty=state.spectator?state.botDifficulties[side]:state.difficulty,directionScore=p=>side===1?p.x+p.y:2*N-p.x-p.y;
- if(emberActive()&&side===challengeEnemy())return;if(frostyActive()&&side===challengeEnemy())return;if(waterActive()&&side===challengeEnemy())return;if(stormActive()&&side===challengeEnemy())return;if(wrathActive()&&(!state.spectator||side===challengeEnemy()))return;upgradeBotPurchases(side);
+ if(emberActive()&&side===challengeEnemy())return;if(frostyActive()&&side===challengeEnemy())return;if(waterActive()&&side===challengeEnemy())return;if(stormActive()&&side===challengeEnemy())return;if(wrathActive()&&(!state.spectator||side===challengeEnemy()))return;const botChoice=botPersonality(side),personality=botChoice?.stockRush?null:botChoice;if(!personality)upgradeBotPurchases(side);
  const godMode=difficulty==='God';
  if(godMode&&!(state.spectator&&state.resourceOverrides?.[side]))state.money[side].fill(1e9);
- const cfg=botDifficulty(side),own=state.entities.filter(e=>e.side===side),base=own.find(e=>e.type==='castle');if(!base)return;
+ const baseCfg=botDifficulty(side),cfg=personality?{...baseCfg,attack:Math.max(4,Math.round(baseCfg.attack*(personality.name==='neutral'&&state.time>=personality.pivotAt&&state.time<personality.pivotAt+45?2.5:personality.attackScale))),reserve:personality.reserve,scouts:2}:{...baseCfg},own=state.entities.filter(e=>e.side===side),base=own.find(e=>e.type==='castle');if(!base)return;
+ const sharpHard=(difficulty==='Hard'||botChoice?.stockRush===true)&&difficulty!=='God'&&!personality&&!state.pvp&&!wrathActive()&&!frostyActive()&&!emberActive()&&!stormActive()&&!waterActive()&&(state.sharpHardSides?.[side]??true);
  const advanced=['Hard','Brutal','Impossible','God'].includes(difficulty);
  const army=own.filter(e=>TYPES[e.type].speed&&!TYPES[e.type].storm&&!TYPES[e.type].water),known=state.explored[side],seen=state.visible[side],enemies=state.entities.filter(e=>e.side===foe&&seen[idx(e.x,e.y)]);
  // Learn obstacles only at physical contact. Mountain tiles are never marked explored
@@ -499,33 +500,41 @@ function botPlan(side=1){
  const frontier=[];for(let y=1;y<N-1;y++)for(let x=1;x<N-1;x++){let i=idx(x,y);if(!known[i]&&!blocked[i]&&[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>known[idx(x+dx,y+dy)]))frontier.push({x:x+.5,y:y+.5})}
  const explorers=army.filter(e=>e.type==='scout').slice(0,cfg.scouts),explorerIds=new Set(explorers.map(e=>e.id));let frontierUsed=[];
  for(const e of explorers){const threat=enemies.find(t=>dist(e,t)<attackRange(t)+4);e.botRetreat=!!threat;if(threat){const d=Math.max(.1,dist(e,threat)),away={x:Math.max(.5,Math.min(N-.5,e.x+(e.x-threat.x)/d*9)),y:Math.max(.5,Math.min(N-.5,e.y+(e.y-threat.y)/d*9))};order(e,!blocked[idx(away.x,away.y)]?away:assets.slice().sort((a,b)=>(dist(e,a)+pressure(a)*3)-(dist(e,b)+pressure(b)*3))[0]);continue}if(e.path.length>2&&!e.path.some(p=>blocked[idx(p.x,p.y)]))continue;let target=frontier.filter(p=>frontierUsed.every(q=>dist(p,q)>12)).sort((a,b)=>(dist(e,a)+.4*directionScore(a)+pressure(a)*3)-(dist(e,b)+.4*directionScore(b)+pressure(b)*3))[0];if(target){frontierUsed.push(target);order(e,target)}}
- const force=army.filter(e=>!explorerIds.has(e.id));
+ if(personality)personalityWorkerOrders(side,own,base,order);
+ const force=army.filter(e=>!explorerIds.has(e.id)&&(!personality||!['woodcutter','miner'].includes(e.type)));
  const plan=brain.botPlan||(brain.botPlan={attacking:false});
- if(!castle||force.length<Math.ceil(cfg.attack*.55))plan.attacking=false;
+ if(!castle||force.length<Math.ceil(cfg.attack*.55)||personality?.name==='neutral'&&state.time>=personality.pivotAt&&state.time<personality.pivotAt+45)plan.attacking=false;
  let rally=force.length?{x:force.map(e=>e.x).sort((a,b)=>a-b)[force.length>>1],y:force.map(e=>e.y).sort((a,b)=>a-b)[force.length>>1]}:base;
  if(blocked[idx(rally.x,rally.y)]||!known[idx(rally.x,rally.y)])rally=force[0]||base;
  const grouped=force.filter(e=>dist(e,rally)<14).length>=Math.ceil(force.length*.6);
  if(castle&&force.length>=cfg.attack&&grouped)plan.attacking=true;
- const attacking=!!castle&&plan.attacking,assembling=!!castle&&!attacking&&force.length>=cfg.attack;
+ const attacking=!!castle&&(plan.attacking||personality?.name==='offensive'&&force.length>=5),assembling=!!castle&&!attacking&&force.length>=cfg.attack;
  const averagePower=force.reduce((v,e)=>v+strength(e),0)/Math.max(1,force.length),defenseCount=danger.length?Math.max(cfg.reserve,Math.ceil(danger.reduce((v,e)=>v+strength(e),0)*1.3/Math.max(1,averagePower))):cfg.reserve;
  const defenders=force.slice().sort((a,b)=>dist(a,danger[0]||base)-dist(b,danger[0]||base)).slice(0,defenseCount);const defending=new Set(defenders.map(e=>e.id));
  for(const e of force){
-  if(e.type==='medic'||e.type==='spawner'){e.botRetreat=false;const target=supportTarget(e,army);if(target&&dist(e,target)>2)order(e,target);else e.path=[];continue}
+  if(personality&&e.type==='spawner'){e.botRetreat=false;const rear=personalityRear(base,side);if(dist(e,rear)>1.5)order(e,rear);else e.path=[];continue}
+  if(e.type==='medic'||e.type==='spawner'||personality&&e.type==='banner'){e.botRetreat=false;const target=supportTarget(e,army);if(target&&dist(e,target)>2)order(e,target);else e.path=[];continue}
   if(e.type==='thief'&&castle){e.botRetreat=false;order(e,castle);continue}
+  if(personality&&e.type==='rider'&&(personality.name==='offensive'||personality.name==='neutral'&&state.time<personality.pivotAt)){const economic=enemies.filter(a=>['bank','woodcutter','miner','spawner'].includes(a.type)).sort((a,b)=>dist(a,e)-dist(b,e))[0],raidTarget=economic||castle;if(raidTarget){order(e,raidTarget);e.order='focus';e.focusTarget=raidTarget.id;e.lastTargetPosition={x:raidTarget.x,y:raidTarget.y};e.attackMove=true;e.auto=false;continue}const raidSite=sites.filter(n=>n.type===0).sort((a,b)=>(dist(e,a)+.6*directionScore(a))-(dist(e,b)+.6*directionScore(b)))[0];if(raidSite){order(e,raidSite);e.attackMove=false;continue}}
+  if(personality&&e.type==='siege'&&castle&&force.length>=5&&(personality.name!=='defensive'||attacking)){order(e,castle);e.order='focus';e.focusTarget=castle.id;e.lastTargetPosition={x:castle.x,y:castle.y};e.attackMove=true;e.auto=false;continue}
   const localEnemies=enemies.filter(t=>dist(e,t)<10),localFriends=army.filter(t=>dist(e,t)<10),enemyPower=localEnemies.reduce((v,t)=>v+strength(t),0),friendPower=localFriends.reduce((v,t)=>v+strength(t),0);
   e.botRetreat=e.hp<upgradeStats(e).hp*.35&&enemyPower>friendPower*1.25;
   if(e.botRetreat){order(e,assets.slice().sort((a,b)=>(dist(e,a)+pressure(a)*3)-(dist(e,b)+pressure(b)*3))[0]);continue}
-  if(danger.length&&defending.has(e.id)){order(e,danger[0]);continue}
+  if(danger.length&&defending.has(e.id)&&(!personality||dist(danger[0],base)<(personality.name==='defensive'?8:14))&&!(personality?.name==='defensive'&&['cannoneer','archer','mage'].includes(e.type))){order(e,danger[0]);continue}
+  if(personality?.name==='defensive'&&!attacking&&['cannoneer','archer','mage'].includes(e.type)){const line=own.filter(a=>['wall','tower','cannon'].includes(a.type)&&a.supplied).sort((a,b)=>directionScore(a)-directionScore(b))[0];if(line){const f=side===0?1:-1,p={x:line.x-f*.5,y:line.y-f*.5};e.botRetreat=false;if(walk(p.x,p.y)&&known[idx(p.x,p.y)]){if(dist(e,p)>1)order(e,p);else e.path=[];continue}}}
+  if(personality?.name==='defensive'&&!attacking&&['soldier','knight'].includes(e.type)&&force.filter(a=>['soldier','knight'].includes(a.type)).slice(0,3).some(a=>a.id===e.id)){const f=side===0?1:-1,p={x:base.x+f*2,y:base.y+f*2};if(walk(p.x,p.y)&&known[idx(p.x,p.y)]){if(dist(e,p)>1)order(e,p);else e.path=[];continue}}
+  if(sharpHard&&attacking&&castle&&['soldier','knight'].includes(e.type)&&dist(e,castle)<10&&dist(e,base)>18&&friendPower>enemyPower*1.5){order(e,castle);e.order='focus';e.focusTarget=castle.id;e.lastTargetPosition={x:castle.x,y:castle.y};e.attackMove=true;e.auto=false;continue}
   const nearby=localEnemies.sort((a,b)=>{const priority=t=>(e.type==='siege'&&!TYPES[t.type].speed?-12:0)+(TYPES[t.type].speed&&t.type==='siege'?-8:0)+t.hp/upgradeStats(t).hp*3+dist(e,t);return priority(a)-priority(b)})[0];
   if(nearby&&(!attacking||nearby.type==='castle'||TYPES[nearby.type].speed)){if(TYPES[e.type].range>=4&&TYPES[nearby.type].range<3){const d=dist(e,nearby),reach=TYPES[e.type].range-.5;if(d<reach&&d>.1){const p={x:nearby.x+(e.x-nearby.x)/d*reach,y:nearby.y+(e.y-nearby.y)/d*reach};if(inside(p.x,p.y)&&!blocked[idx(p.x,p.y)]){e.botRetreat=true;order(e,p);continue}}}order(e,nearby);continue}
   if(assembling&&!defending.has(e.id)){order(e,rally);continue}
-  if(attacking&&!defending.has(e.id)){order(e,castle);continue}
+  if(attacking&&!defending.has(e.id)){order(e,castle);if(personality&&['siege','rider'].includes(e.type)){e.order='focus';e.focusTarget=castle.id;e.lastTargetPosition={x:castle.x,y:castle.y};e.attackMove=true;e.auto=false}continue}
   // Remain on a capture point until ownership actually changes.
   const capturing=sites.find(n=>dist(e,n)<2.2);if(capturing){assigned.set(capturing.id,(assigned.get(capturing.id)||0)+1);continue}
   const target=sites.filter(n=>(assigned.get(n.id)||0)<2&&pressure(n)<Math.max(20,friendPower)).sort((a,b)=>siteScore(e,a)-siteScore(e,b))[0];
   if(target){assigned.set(target.id,(assigned.get(target.id)||0)+1);order(e,target)}
   else if(!e.path.length){const p=frontier.slice().sort((a,b)=>(dist(e,a)+.3*directionScore(a))-(dist(e,b)+.3*directionScore(b)))[0];if(p)order(e,p)}
  }
+ if(personality){personalityProcure(side,personality,cfg,brain,base,army,enemies,assets,castle);return}
  // Expand income with two Banks, then reinforce with Soldiers and Archers.
  const anchors=assets;
  const bankCount=state.entities.filter(e=>e.side===side&&e.type==='bank').length;
@@ -534,7 +543,7 @@ function botPlan(side=1){
    let built=false;
    for(let r=3;r<=8&&!built;r++)for(let j=0;j<16&&!built;j++){
     const angle=j*Math.PI/8;
-    built=command(side,{kind:'buy',type:'bank',x:base.x+Math.cos(angle)*r*(side===1?1:-1),y:base.y+Math.sin(angle)*r*(side===1?1:-1)});
+    const x=base.x+Math.cos(angle)*r*(side===1?1:-1),y=base.y+Math.sin(angle)*r*(side===1?1:-1);if(sharpHard&&enemies.some(e=>upgradeStats(e).dmg>0&&dist(e,{x,y})<attackRange(e)+2))continue;built=command(side,{kind:'buy',type:'bank',x,y});
    }
   }
   // Keep defending and moving while reserving the next Bank's budget.
@@ -545,15 +554,17 @@ function botPlan(side=1){
   if(current.length>=100)break;
   const soldiers=current.filter(e=>e.type==='soldier').length,archers=current.filter(e=>e.type==='archer').length;
   const godRoster=['knight','cannoneer','rider'];
-  const needWarden=wrathActive()&&side===challengeSide()&&current.filter(e=>e.type==='warden').length<2;const preference=needWarden?['warden']:godMode?[godRoster[(brain.godPurchaseCount||0)%godRoster.length]]:archers*3<soldiers*4?['archer','soldier']:['soldier','archer'];
+  const needWarden=wrathActive()&&side===challengeSide()&&current.filter(e=>e.type==='warden').length<2,knights=current.filter(e=>e.type==='knight').length,wantKnight=sharpHard&&soldiers+archers>=14&&knights<Math.min(3,Math.floor((soldiers+archers)/14)),wantMedic=sharpHard&&state.time>=120&&soldiers+archers+knights>=18&&current.filter(e=>e.type==='medic').length<Math.min(2,Math.floor((soldiers+archers+knights)/18))&&current.filter(e=>['soldier','archer','knight'].includes(e.type)&&e.hp<upgradeStats(e).hp*.75).length>=2;const preference=needWarden?['warden']:godMode?[godRoster[(brain.godPurchaseCount||0)%godRoster.length]]:wantMedic?['medic','archer','soldier']:wantKnight?['knight','archer','soldier']:archers*3<soldiers*4?['archer','soldier']:['soldier','archer'];
   let bought=false;
   for(const type of preference){
    if(TYPES[type].cost.some((v,k)=>v>state.money[side][k]))continue;
    const target=danger[0]||castle;
    const anchor=anchors.slice().sort((a,b)=>{const score=p=>pressure(p)*4+(target?dist(p,target):directionScore(p));return score(a)-score(b)})[0];
    const forward=current.filter(e=>e.type!=='scout'&&e.hp>upgradeStats(e).hp*.5).sort((a,b)=>dist(a,target||anchor)-dist(b,target||anchor))[0];
-   const deploy=forward&&pressure(forward)<current.reduce((v,e)=>v+(dist(e,forward)<8?strength(e):0),0)?forward:anchor;
-   for(let j=0;j<12;j++){const angle=j*2.4,x=deploy.x+Math.cos(angle)*(1+j%3)*(side===1?1:-1),y=deploy.y+Math.sin(angle)*(1+j%3)*(side===1?1:-1);if(command(side,{kind:'buy',type,x,y})){bought=true;break}}
+   let deploy=forward&&pressure(forward)<current.reduce((v,e)=>v+(dist(e,forward)<8?strength(e):0),0)?forward:anchor;
+   const fallbackDeploy=deploy;if(sharpHard&&['archer','medic'].includes(type)){const screen=current.filter(e=>['soldier','knight'].includes(e.type)&&e.hp>upgradeStats(e).hp*.5&&known[idx(e.x,e.y)]).sort((a,b)=>dist(a,target||anchor)-dist(b,target||anchor))[0];if(screen){const aim=target||{x:base.x+(side===0?10:-10),y:base.y+(side===0?10:-10)},d=Math.max(1,dist(screen,aim)),gap=type==='medic'?3.5:2;deploy={x:screen.x-(aim.x-screen.x)/d*gap,y:screen.y-(aim.y-screen.y)/d*gap}}}
+   for(let j=0;j<12;j++){const angle=j*2.4,x=deploy.x+Math.cos(angle)*(1+j%3)*(side===1?1:-1),y=deploy.y+Math.sin(angle)*(1+j%3)*(side===1?1:-1);if(sharpHard&&type==='archer'&&enemies.some(e=>TYPES[e.type].speed&&upgradeStats(e).dmg>0&&attackRange(e)<3&&dist(e,{x,y})<attackRange(e)+.75))continue;if(command(side,{kind:'buy',type,x,y})){bought=true;break}}
+   if(!bought&&sharpHard&&type==='archer')for(let j=0;j<12;j++){const angle=j*2.4,x=fallbackDeploy.x+Math.cos(angle)*(1+j%3)*(side===1?1:-1),y=fallbackDeploy.y+Math.sin(angle)*(1+j%3)*(side===1?1:-1);if(command(side,{kind:'buy',type,x,y})){bought=true;break}}
    if(bought){if(godMode)brain.godPurchaseCount=(brain.godPurchaseCount||0)+1;break;}
   }
   if(!bought)break;
@@ -781,6 +792,128 @@ function revolutionaryDraw(){const obs=spectatorObservation();ctx.save();if(embe
  for(const e of state.entities)if(e.hp>0&&e.burnUntil>state.time&&obs.vis[idx(e.x,e.y)]){const p=screen(e.x,e.y),z=cam.z;ctx.strokeStyle='#f6a25daa';ctx.fillStyle='#ff8d3c';ctx.beginPath();ctx.arc(p.x,p.y,z*.52,0,Math.PI*2);ctx.stroke();const y=p.y-z*(.75+.07*Math.sin(state.time*12+e.id));ctx.beginPath();ctx.moveTo(p.x,y-z*.25);ctx.quadraticCurveTo(p.x+z*.2,y+z*.1,p.x,y+z*.12);ctx.quadraticCurveTo(p.x-z*.2,y+z*.1,p.x,y-z*.25);ctx.fill()}ctx.restore()}
 
 
+// Standard-map bot styles. Difficulty still controls income and planning cadence.
+const BOT_PERSONALITY_NAMES=['offensive','defensive'];
+const BOT_PERSONALITY_DEFAULTS={
+ offensive:{stockRush:true},
+ defensive:{"name":"defensive","core":["cannoneer","spawner"],"weights":{"soldier":5.35,"archer":5.38,"knight":5.66,"siege":2.34,"rider":1.1,"medic":2.48,"cannoneer":58.35,"thief":3.37,"mage":1.83,"spawner":32.3,"banner":2.41,"scout":0.3},"attackScale":1.4392683961661532,"reserve":4,"pivotAt":162,"bankGoal":10,"woodGoal":10,"minerGoal":5,"towerGoal":7,"towerAt":29,"towers":["wall","cannon","beacon","cannon","wall"],"carrierAt":106,"carrierGoal":20,"branches":{"soldier":2,"scout":3,"banner":1,"archer":2,"knight":3,"siege":1,"rider":3,"medic":1,"cannoneer":3,"thief":2,"mage":1,"spawner":3,"woodcutter":1,"miner":1,"tower":2,"wall":2,"cannon":2,"guard":3,"charger":3,"bank":3,"sniper":3,"beacon":1},"scoutSupport":false,"broodResearchLevel":4,"carrierSwarm":true,"efficientSwarm":true,"adaptiveDefense":true},
+};
+function botPersonality(side){if(state.pvp||state.spectator&&state.spectatorStage!=='standard'||!['Easy','Normal','Hard','Brutal','Impossible','God'].includes(state.spectator?state.botDifficulties[side]:state.difficulty))return null;const name=state.botPersonalities?.[side];return BOT_PERSONALITY_NAMES.includes(name)?{name,...(state.botPersonalityConfigs?.[side]||BOT_PERSONALITY_DEFAULTS[name])}:null}
+function chooseBotPersonality(value,seed,side=1){return value==='random'?BOT_PERSONALITY_NAMES[((seed+side*17)>>>0)%BOT_PERSONALITY_NAMES.length]:BOT_PERSONALITY_NAMES.includes(value)?value:null}
+function personalityWorkerOrders(side,own,base,order){
+ const workers=own.filter(e=>['woodcutter','miner'].includes(e.type)),known=state.explored[side],f=side===0?1:-1;
+ const threats=state.entities.filter(e=>e.side!==side&&e.hp>0&&state.visible[side][idx(e.x,e.y)]&&upgradeStats(e).dmg>0);
+ const danger=p=>threats.some(e=>dist(e,p)<attackRange(e)+3);
+ const options={woodcutter:[],miner:[]},unsafe={};
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const point={x:x+.5,y:y+.5};if(!known[idx(x,y)]||state.owner[idx(x,y)]!==side||!walk(x,y)||danger(point)){unsafe[idx(x,y)]=true;continue}
+  for(const type of ['woodcutter','miner'])if([[0,0],[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>inside(x+dx,y+dy)&&workerSource({side,type},x+dx,y+dy)))options[type].push(point);
+ }
+ const score=p=>dist(base,p)+f*(p.x+p.y-base.x-base.y)*.65;
+ for(const type of Object.keys(options))options[type].sort((a,b)=>score(a)-score(b));
+ for(const e of workers){
+  if(workerGathering(e)&&!danger(e)){e.path=[];continue}
+  let found=false;for(const target of options[e.type].slice(0,24)){order(e,target);if(e.path.some(p=>unsafe[idx(p.x,p.y)])){e.path=pathfind(e,target,unsafe);e.goal=target;e.order='move'}if(dist(e,target)<.5||e.path.length&&dist(e.path[e.path.length-1],target)<.5){found=true;break}}
+  if(!found&&danger(e)){order(e,personalityRear(base,side));e.botRetreat=true}
+  else if(!found){e.path=[];e.goal=null}
+ }
+}
+function personalityRear(base,side){const f=side===0?1:-1,point={x:base.x-f*3,y:base.y-f*3};return walk(point.x,point.y)&&state.owner[idx(point.x,point.y)]===side?point:base}
+function personalitySwarmThreat(side,base,enemies){
+ const approaching=enemies.filter(e=>e.hp>0&&TYPES[e.type].speed&&upgradeStats(e).dmg>0&&state.visible[side][idx(e.x,e.y)]&&dist(e,base)<18);
+ let group=[];for(const e of approaching){const cluster=approaching.filter(a=>dist(a,e)<4.5);if(cluster.length>group.length)group=cluster}
+ return group.length>=5?{count:group.length,x:group.reduce((n,e)=>n+e.x,0)/group.length,y:group.reduce((n,e)=>n+e.y,0)/group.length}:null;
+}
+function personalityProcure(side,p,cfg,brain,base,army,enemies,assets,castle){
+ const now=state.time,money=state.money[side],own=()=>state.entities.filter(e=>e.side===side&&e.hp>0),count=t=>own().filter(e=>e.type===t).length,force=()=>own().filter(e=>TYPES[e.type].speed&&!['woodcutter','miner','scout'].includes(e.type)),critical=enemies.some(e=>dist(e,base)<=10)&&base.hp<upgradeStats(base).hp*.85;
+ const afford=(type,range=6)=>purchaseCost(type,range)?.every((n,k)=>money[k]>=n),target=castle||enemies[0],rear=personalityRear(base,side),f=side===0?1:-1,swarm=p.adaptiveDefense?personalitySwarmThreat(side,base,enemies):null;
+ function buy(type,back=false,anchor=null){if(p.adaptiveDefense&&['cannon','cannoneer','mage'].includes(type)&&!swarm)return false;if(!afford(type))return false;let center=anchor||rear;if(TYPES[type].speed&&!back&&target){const forward=force().filter(e=>e.type!=='spawner'&&e.hp>upgradeStats(e).hp*.5&&state.owner[idx(e.x,e.y)]===side).sort((a,b)=>dist(a,target)-dist(b,target))[0];if(forward&&!enemies.some(e=>dist(e,forward)<3))center=forward}
+  const cells=[];if(!TYPES[type].speed){const rearward=type==='bank'||type==='beacon';for(let r=2.5;r<=(rearward?6:4);r+=1.5)for(let k=0;k<16;k++){const a=k*Math.PI/8,x=base.x+Math.cos(a)*r,y=base.y+Math.sin(a)*r;if(inside(x,y))cells.push({x,y,score:(rearward?1:-1)*f*(x+y-base.x-base.y)})}cells.sort((a,b)=>a.score-b.score)}else{for(let k=0;k<16;k++){const a=k*2.4;cells.push({x:center.x+Math.cos(a)*(1+k%3),y:center.y+Math.sin(a)*(1+k%3)})}if(['woodcutter','miner'].includes(type)){for(let y=Math.max(0,base.y-7|0);y<Math.min(N,base.y+8);y++)for(let x=Math.max(0,base.x-7|0);x<Math.min(N,base.x+8);x++)if(walk(x,y)&&state.owner[idx(x,y)]===side&&(type==='woodcutter'?state.features[idx(x,y)]===1:[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>inside(x+dx,y+dy)&&state.explored[side][idx(x+dx,y+dy)]&&state.terrain[idx(x+dx,y+dy)]&&state.features[idx(x+dx,y+dy)]!==2)))cells.unshift({x:x+.5,y:y+.5})}}
+  if(anchor&&!TYPES[type].speed){const preferred=[anchor];for(let k=0;k<8;k++)preferred.push({x:anchor.x+Math.cos(k*Math.PI/4),y:anchor.y+Math.sin(k*Math.PI/4)});cells.unshift(...preferred)}
+  if(['woodcutter','miner'].includes(type))cells.sort((a,b)=>(dist(a,base)+f*(a.x+a.y-base.x-base.y)*.65)-(dist(b,base)+f*(b.x+b.y-base.x-base.y)*.65));for(const cell of cells)if(command(side,{kind:'buy',type,x:cell.x,y:cell.y,...(type==='sniper'?{range:6}:{})})){if(type==='scout')brain.personalityScouts=(brain.personalityScouts||0)+1;if(['woodcutter','miner'].includes(type)){brain.personalityWorkerPurchases||={};brain.personalityWorkerPurchases[type]=(brain.personalityWorkerPurchases[type]||0)+1}return true}return false}
+ const combat=force().filter(e=>TYPES[e.type].dmg>0).length,woodWanted=Math.min(p.woodGoal,count('bank')<2?1:2+Math.floor(Math.max(0,now-90)/50)),minerWanted=now<75?0:Math.min(p.minerGoal,1+Math.floor(Math.max(0,now-150)/90));
+ if(p.adaptiveDefense){
+  const direction=swarm||enemies.filter(e=>TYPES[e.type].dmg>0).sort((a,b)=>dist(a,base)-dist(b,base))[0]||{x:base.x+f*10,y:base.y+f*10},d=Math.max(1,dist(direction,base)),dx=(direction.x-base.x)/d,dy=(direction.y-base.y)/d;
+  const walls=own().filter(e=>e.type==='wall'),chargers=own().filter(e=>e.type==='charger');
+  const exposed=chargers.find(c=>!walls.some(w=>dist(w,c)<4&&(w.x-c.x)*dx+(w.y-c.y)*dy>1));
+  if(exposed&&now>=(brain.personalityShieldAt||0)&&(!swarm||count('cannon')||money[2]>=70)&&buy('wall',true,{x:exposed.x+dx*2.5,y:exposed.y+dy*2.5})){brain.personalityShieldAt=now+30;return}
+  if(swarm){
+   brain.personalitySwarmResponses=(brain.personalitySwarmResponses||0)+1;
+   const line=walls.slice().sort((a,b)=>dist(a,swarm)-dist(b,swarm))[0],behind=line?{x:line.x-dx*2.5,y:line.y-dy*2.5}:{x:base.x+dx*3.25,y:base.y+dy*3.25};
+   if(!count('cannon')&&now>=(brain.personalityCannonAt||0)&&buy('cannon',true,behind)){brain.personalityCannonAt=now+45;return}
+   if(!count('cannon')&&!count('cannoneer')&&!count('mage')){const pending=['cannon','cannoneer'].find(t=>purchaseCost(t).every((n,k)=>k===0||money[k]>=n));if(pending&&money[0]<purchaseCost(pending)[0])return}
+   if(!walls.length&&count('cannon')&&buy('wall',true))return;
+   const splashGoal=Math.min(4,Math.max(1,Math.ceil(swarm.count/4)-(count('cannon')?1:0)));
+   if(count('cannoneer')+count('mage')<splashGoal&&now>=(brain.personalitySplashAt||0)){if(buy('cannoneer',true,behind)||dist(base,swarm)<12&&buy('mage',true,behind)){brain.personalitySplashAt=now+12;return}}
+  }
+  const injured=force().filter(e=>e.hp<upgradeStats(e).hp*.85),medicGoal=Math.min(3,Math.ceil(combat/10));
+  if(combat>=5&&injured.length>=2&&count('medic')<medicGoal&&now>=(brain.personalityMedicAt||0)&&buy('medic',true)){brain.personalityMedicAt=now+30;return}
+  const damaged=own().filter(e=>['wall','charger','cannon'].includes(e.type)&&e.hp<upgradeStats(e).hp*.75);
+  if(damaged.length>=2&&!count('beacon')&&now>=(brain.personalityBeaconAt||0)&&buy('beacon',true,damaged[0])){brain.personalityBeaconAt=now+90;return}
+  if(walls.length>=2&&!chargers.length&&(brain.personalityChargerPurchases||0)<3&&combat>=5&&now>60){const line=walls.slice().sort((a,b)=>dist(a,direction)-dist(b,direction))[0];if(buy('charger',true,{x:line.x-dx*2.5,y:line.y-dy*2.5})){brain.personalityChargerPurchases=(brain.personalityChargerPurchases||0)+1;return}}
+  p={...p,carrierAt:combat<7?Number.MAX_SAFE_INTEGER:p.carrierAt,weights:{...p.weights,archer:Math.max(p.weights.archer||0,p.weights.cannoneer||0),cannoneer:0,mage:0,spawner:combat<7?0:p.weights.spawner},core:p.core.filter(t=>!['cannoneer','mage'].includes(t)),towers:p.towers.filter(t=>t!=='cannon')};
+ }
+ // A threatened defensive economy protects its damage dealers before expanding.
+ if(p.name==='defensive'&&critical){
+  brain.personalityDangerSince??=now;
+  const nearbyWalls=own().filter(e=>e.type==='wall'&&dist(e,base)<7);
+  if(nearbyWalls.length<2&&now>=(brain.personalityEmergencyWallAt||0)&&buy('wall',true)){brain.personalityEmergencyWallAt=now+12;return}
+  const damaged=nearbyWalls.find(e=>e.hp<upgradeStats(e).hp*.6&&upgradeRecord(e).level<3);
+  if(damaged&&(!p.efficientSwarm||(brain.personalityEmergencyUpgrades||0)<2)&&command(side,{kind:'upgradeTower',id:damaged.id,branch:p.branches.wall||2})){brain.personalityEmergencyUpgrades=(brain.personalityEmergencyUpgrades||0)+1;return}
+  if((now-brain.personalityDangerSince>15||base.hp<upgradeStats(base).hp*.65)&&count('sniper')<2&&(brain.personalityFallbackSnipers||0)<3&&now>=(brain.personalityFallbackSniperAt||0)&&buy('sniper',true)){brain.personalityFallbackSnipers=(brain.personalityFallbackSnipers||0)+1;brain.personalityFallbackSniperAt=now+30;return}
+ }else brain.personalityDangerSince=null;
+ if(critical&&own().filter(e=>!TYPES[e.type].speed&&!['bank','castle','wall'].includes(e.type)&&dist(e,base)<7).length<2){if(buy(afford('cannon')?'cannon':'tower',true))return}
+ const frontline=count('soldier')+count('knight')+count('rider');if(frontline<(p.efficientSwarm&&now<90?6:p.name==='defensive'?3:2)){if(buy(p.core.includes('knight')&&afford('knight')?'knight':'soldier'))return}
+ if(p.carrierSwarm&&now>70&&combat>=(p.efficientSwarm?7:4)&&(!p.efficientSwarm||!critical)){
+  // Fund production and a guarded drain position before optional army spending.
+  const workers=own().filter(e=>e.type==='woodcutter'),miners=count('miner');
+  const carrierCount=count('spawner'),woodGoal=p.efficientSwarm?Math.min(p.woodGoal,carrierCount?10:4):p.woodGoal,minerGoal=p.efficientSwarm?Math.min(p.minerGoal,carrierCount?5:2):p.minerGoal;
+  if(workers.length<woodGoal&&buy('woodcutter',true))return;
+  if(miners<minerGoal&&buy('miner',true))return;
+  const forester=state.research?.[side]?.woodcutter?.level||1;
+  if(workers.length>=4&&forester<4&&command(side,{kind:'research',type:'woodcutter',branch:1}))return;
+  if(count('wall')<2&&buy('wall',true))return;
+  if(!count('charger')&&(!p.efficientSwarm||(brain.personalityChargerPurchases||0)<3)&&buy('charger',true)){brain.personalityChargerPurchases=(brain.personalityChargerPurchases||0)+1;return}
+  if(count('charger')&&count('wall')<3&&buy('wall',true))return;
+  const banks=Math.min(p.bankGoal,p.efficientSwarm?(carrierCount?6:2):2+Math.floor(Math.max(0,now-100)/60));
+  if(count('bank')<banks&&buy('bank',true))return;
+  const carriers=count('spawner'),level=state.research?.[side]?.spawner?.level||1;
+  const productionGoal=p.efficientSwarm?(level===1?3:level===2?5:level===3?12:p.carrierGoal):2;
+  if(carriers<Math.min(productionGoal,p.carrierGoal)){if(buy('spawner',true))return;return}
+  if(carriers>=productionGoal&&level<4){if(command(side,{kind:'research',type:'spawner',branch:p.branches.spawner||3}))return;return}
+  if(carriers<p.carrierGoal){if(buy('spawner',true))return;return}
+ }
+ if(combat>=6&&count('cannoneer')+count('archer')>=3&&!count('medic')){if(buy('medic',true))return;if(!critical)return}
+ if(brain.personalitySaving==='spawner'&&base.hp>upgradeStats(base).hp*.3&&combat>=5){if(buy('spawner',true)){brain.personalitySaving=null;return}return}
+ const earlyBankAt=p.name==='offensive'?p.pivotAt:p.name==='neutral'?Math.min(60,p.pivotAt):22,earlyBankGoal=now>=earlyBankAt?Math.min(p.bankGoal,now>=earlyBankAt+25?2:1):0;
+ if(!critical&&combat>=4&&count('bank')<earlyBankGoal){if(buy('bank',true))return;if(!p.adaptiveDefense||purchaseCost('bank').every((n,k)=>k===0||money[k]>=n))return}
+ const broodLevel=state.research?.[side]?.spawner?.level||1,broodTarget=p.broodResearchLevel||0;
+ if(!p.efficientSwarm&&broodTarget>=4&&count('spawner')>=1&&broodLevel<broodTarget&&now>120&&base.hp>upgradeStats(base).hp*.3){
+  if(count('woodcutter')<p.woodGoal&&(brain.personalityWorkerPurchases?.woodcutter||0)<p.woodGoal+2&&buy('woodcutter',true))return;
+  if(count('miner')<Math.min(3,p.minerGoal)&&(brain.personalityWorkerPurchases?.miner||0)<p.minerGoal+1&&buy('miner',true))return;
+  const foresterLevel=state.research?.[side]?.woodcutter?.level||1;
+  if(count('woodcutter')>=3&&foresterLevel<4&&command(side,{kind:'research',type:'woodcutter',branch:1}))return;
+  if(count('bank')<Math.min(4,p.bankGoal)&&buy('bank',true))return;
+  const towerList=own().filter(e=>!TYPES[e.type].speed&&!['castle','bank'].includes(e.type));if(towerList.length<3&&buy(towerList.length===0?'wall':towerList.length===1?'cannon':'tower',true))return;
+  if(command(side,{kind:'research',type:'spawner',branch:p.branches.spawner||3})){brain.personalityBroodMilestone=broodLevel+1;return}
+  brain.personalitySavingResearch='spawner L'+(broodLevel+1);return;
+ }
+ if(!critical&&combat>=3&&count('woodcutter')<woodWanted&&(brain.personalityWorkerPurchases?.woodcutter||0)<p.woodGoal+2&&now>8){if(buy('woodcutter',true))return;if(!count('woodcutter'))return}
+ if(!critical&&combat>=4&&count('miner')<minerWanted&&(brain.personalityWorkerPurchases?.miner||0)<p.minerGoal+1&&now>20){if(buy('miner',true))return;if(!count('miner'))return}
+ const towers=own().filter(e=>!TYPES[e.type].speed&&!['castle','bank'].includes(e.type));
+ if(!critical&&now>=p.towerAt&&combat>=4&&towers.length<Math.min(p.towerGoal,1+Math.floor((now-p.towerAt)/45))){const type=p.towers[towers.length%p.towers.length];if(buy(type,true))return;if(type!=='tower'&&buy('tower',true))return;if(!towers.length)return}
+ if(!critical&&now>=45&&count('bank')>=1&&towers.length&&!brain.personalityFirstUpgrade){const tower=towers.find(e=>upgradeRecord(e).level===1);if(tower){if(command(side,{kind:'upgradeTower',id:tower.id,branch:p.branches[tower.type]||1}))brain.personalityFirstUpgrade=true;return}else brain.personalityFirstUpgrade=true}
+ const phase= p.name==='neutral'?(now<p.pivotAt?'poke':'boom'):p.name;
+ const bankAt=p.name==='offensive'?p.pivotAt:p.name==='neutral'?p.pivotAt:25,bankGoal=now<bankAt?0:Math.min(p.bankGoal,1+Math.floor((now-bankAt)/45));
+ if(!critical&&combat>=6&&count('bank')<bankGoal&&buy('bank',true))return;
+ if(now>=(brain.personalityResearchAt||35)&&combat>=5){brain.personalityResearchAt=now+12;const choices=[...p.core,'soldier','medic','miner'].filter((t,i,a)=>a.indexOf(t)===i&&count(t)>=(t==='miner'?1:3));for(const type of choices){const level=state.research?.[side]?.[type]?.level||1,limit=now>270?5:now>150?4:now>80?3:2,price=upgradeCost(type,level+1,null);if(level<limit&&price&&price.every((n,k)=>money[k]>=n+(k===0?60:0))&&command(side,{kind:'research',type,branch:p.branches[type]||1}))return}
+  for(const tower of towers){const level=upgradeRecord(tower).level;if(level<(now>150?3:2)&&command(side,{kind:'upgradeTower',id:tower.id,branch:p.branches[tower.type]||1}))return}}
+ const carrierTarget=now<p.carrierAt?0:Math.min(p.carrierGoal,1+Math.floor((now-p.carrierAt)/90));if((!critical||p.name==='defensive'&&base.hp>upgradeStats(base).hp*.3)&&combat>=5&&count('spawner')<carrierTarget){if(buy('spawner',true))return;brain.personalitySaving='spawner';if(money[0]<600||money[1]<160||money[2]<100||money[3]<120)return}else brain.personalitySaving=null;
+ for(let n=0;n<cfg.batch;n++){if(own().length>=150)break;const weights={...p.weights};if(phase==='poke'){weights.soldier*=1.4;weights.rider=(weights.rider||1)*1.5;weights.spawner=0}if(p.name==='defensive'&&now<60)weights.soldier*=1.5;const ranked=Object.entries(weights).filter(([type,w])=>w>0&&!(type==='scout'&&(!p.scoutSupport||count('scout')>=2||(brain.personalityScouts||0)>=2))&&!(type==='spawner'&&count(type)>=carrierTarget)&&!(type==='medic'&&count(type)>=Math.max(1,Math.ceil(combat/4)))&&!(type==='banner'&&count(type)>=2)&&!(type==='thief'&&count(type)>=2)).map(([type,w])=>({type,score:w/(count(type)+1)})).sort((a,b)=>b.score-a.score||a.type.localeCompare(b.type));if(!critical&&ranked[0]&&p.core.includes(ranked[0].type)&&!afford(ranked[0].type))return;let bought=false;for(const {type}of ranked){if(!afford(type))continue;if(buy(type,type==='spawner'||type==='medic'||type==='banner')){bought=true;break}}if(!bought)break}
+}
+
+
+
 const canvas=$('map'),ctx=canvas.getContext('2d'),mini=$('mini'),mc=mini.getContext('2d');let width=1,height=1,dpr=1;
 function resize(){dpr=Math.min(devicePixelRatio||1,2);width=canvas.clientWidth;height=canvas.clientHeight;canvas.width=width*dpr;canvas.height=height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}new ResizeObserver(resize).observe(canvas);
 function screen(x,y){return{x:(x-cam.x)*cam.z+width/2,y:(y-cam.y)*cam.z+height/2}}function world(x,y){return{x:(x-width/2)/cam.z+cam.x,y:(y-height/2)/cam.z+cam.y}}
@@ -796,7 +929,7 @@ function spectatorUI(){
  if($('deployCount').parentElement)$('deployCount').parentElement.hidden=active;
  for(const id of ['save','online'])$(id).disabled=active||!!state.pvp;
  if(!active)return;
- $('spectatorTitle').textContent=state.botDifficulties[0]+' (Blue) vs '+state.botDifficulties[1]+' (Red)';$('spectatorStageInfo').textContent=state.spectatorStage&&state.spectatorStage!=='standard'?(({Frosty:'Exclusive: Melancholy Winter',Wrath:'Exclusive: The Wrath of the God',Ember:'Exclusive: The Last Ember',Storm:'Exclusive: Winter Wind',Water:'Exclusive: The Endless Torrent'})[state.spectatorStage])+' · '+(challengeSide()===0?'Blue':'Red')+' faces the challenge':'Standard map';$('editBotResources').disabled=state.ended;
+ $('spectatorTitle').textContent=state.botDifficulties[0]+' / '+(state.botPersonalities?.[0]||'standard')+' (Blue) vs '+state.botDifficulties[1]+' / '+(state.botPersonalities?.[1]||'standard')+' (Red)';$('spectatorStageInfo').textContent=state.spectatorStage&&state.spectatorStage!=='standard'?(({Frosty:'Exclusive: Melancholy Winter',Wrath:'Exclusive: The Wrath of the God',Ember:'Exclusive: The Last Ember',Storm:'Exclusive: Winter Wind',Water:'Exclusive: The Endless Torrent'})[state.spectatorStage])+' · '+(challengeSide()===0?'Blue':'Red')+' faces the challenge':'Standard map';$('editBotResources').disabled=state.ended;
  for(const side of [0,1]){
   const own=state.entities.filter(e=>e.side===side),base=own.find(e=>e.type==='castle'),cfg=botDifficulty(side);
   $('spectatorStats'+side).textContent=(side===0?'Blue':'Red')+' · '+state.botDifficulties[side]+'\nCastle '+Math.ceil(Math.max(0,base?.hp||0))+' / '+TYPES.castle.hp+' HP · '+own.filter(e=>TYPES[e.type].speed).length+' troops\n'+state.sites.filter(n=>n.owner===side).length+' sites · '+Math.round(state.owner.filter(n=>n===side).length/SIZE*100)+'% territory\n'+RES.map((r,k)=>r+': '+Math.floor(state.money[side][k])).join(' · ')+'\nGold income ×'+(cfg.goldIncome??cfg.income).toFixed(2)+' · other resources ×'+cfg.income.toFixed(2)+' · planning every '+cfg.interval.toFixed(2)+'s'+(state.resourceOverrides?.[side]?'\nCustom resources · automatic refills off':'')+(wrathActive()&&side===challengeEnemy()?'\nDivine wave controller · normal purchasing disabled':'');
@@ -811,7 +944,7 @@ function startSpectator(){
  if(started&&!state.spectator&&!state.ended)save(false);
  const raw=$('spectatorSeed').value.trim(),seed=raw===''?Date.now()>>>0:Number(raw);
  if(!Number.isInteger(seed)||seed<0||seed>4294967295){$('spectatorMessage').textContent='Map seed must be a whole number from 0 to 4294967295.';return}
- try{const stage=$('spectatorStage').value;if(stage!=='standard'&&$('spectatorStage').querySelector?.('option[value="'+stage+'"]')?.disabled)throw Error('Enable this stage in the admin panel first.');makeBotMatch(seed,$('spectatorBlue').value,$('spectatorRed').value,$('spectatorMode').value,{mapLayout:$('spectatorLayout').value,stage,challengeSide:Number($('spectatorChallengeSide').value),resources:[0,1].map(side=>$('customStart'+side).checked?RES.map((_,k)=>Number($('startResource'+side+k).value)):null)})}catch(e){$('spectatorMessage').textContent=e.message;return}
+ try{const stage=$('spectatorStage').value;if(stage!=='standard'&&$('spectatorStage').querySelector?.('option[value="'+stage+'"]')?.disabled)throw Error('Enable this stage in the admin panel first.');makeBotMatch(seed,$('spectatorBlue').value,$('spectatorRed').value,$('spectatorMode').value,{mapLayout:$('spectatorLayout').value,personalities:[$('botStyleBlue').value,$('botStyleRed').value],stage,challengeSide:Number($('spectatorChallengeSide').value),resources:[0,1].map(side=>$('customStart'+side).checked?RES.map((_,k)=>Number($('startResource'+side+k).value)):null)})}catch(e){$('spectatorMessage').textContent=e.message;return}
  started=true;paused=false;acc=0;selected.clear();mode=null;cam={x:N/2,y:N/2,z:Math.max(5,Math.min(14,Math.min(width,height)/N*.9))};
  $('spectatorView').value='all';$('crownReward').textContent='Spectator matches do not award Crowns.';$('retryCrownReward').hidden=true;$('spectatorSetup').close();$('intro').close();$('ending').close();$('spectatorMessage').textContent='';catalog();ui();toast('Both bots control their own armies. Drag or use the minimap to explore.');
 }
@@ -1013,13 +1146,3 @@ let soloSpeed=1;$('soloSpeed').oninput=()=>{const value=Number($('soloSpeed').va
 window.Frontier={get selectedIds(){return [...selected]},upgradeStats,upgradeRecord,upgradeCost,upgradeError,attackRange,sightRange,purchaseCost,bankRates,makeGame,makeBotMatch,setSpectatorResources,restoreSpectatorResources,tick,command,recalculate,pathfind,get state(){return state},TYPES,
  receive(snapshot){const first=!state.pvp,previous=new Map(state.entities.map(e=>[e.id,e])),now=performance.now();for(const e of snapshot.entities){const old=previous.get(e.id);if(old&&!first){const blend=old.renderFrom?Math.min(1,Math.max(0,(now-old.renderAt)/500)):1;e.renderFrom={x:old.renderFrom?old.renderFrom.x+(old.x-old.renderFrom.x)*blend:old.x,y:old.renderFrom?old.renderFrom.y+(old.y-old.renderFrom.y)*blend:old.y};e.renderAt=now}}if(snapshot.unitStats)for(const [k,v]of Object.entries(snapshot.unitStats))if(TYPES[k])Object.assign(TYPES[k],v);state=snapshot;N=state.mapSize;SIZE=N*N;started=true;paused=false;$('intro').close();$('pause').disabled=true;$('save').disabled=true;$('mapDimensions').textContent=N+' × '+N+' · ONLINE MATCH';if(first){$('lobby')?.close();drawMini.tmp=null;selected.clear();home();catalog()}ui();if(state.ended&&!$('ending').open){$('result').textContent=state.winner===-1?'Draw.':state.winner===0?'Victory.':'Your crown has fallen.';$('resultText').textContent='Online match complete.';$('ending').showModal();window.FrontierCrowns?.awardPvPResult(state)}}
 };
-
-
-
-
-
-
-
-
-
-
