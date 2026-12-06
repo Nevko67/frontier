@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const storageKey = 'frontier-v6-crowns-v1';
-  const silverRewards = Object.freeze({Easy: 1, Normal: 10, Hard: 75, Brutal: 300, Impossible: 1200, God: 6000, Wrath: 3000, Frosty: 500, Ember: 500});
+  const silverRewards = Object.freeze({Easy: 1, Normal: 10, Hard: 75, Brutal: 300, Impossible: 1200, God: 6000, Wrath: 3000, Frosty: 500, Ember: 500, Storm: 500, Water: 500});
   const items = Object.freeze({
     war:{name:'War mode',kind:'mode',price:500},
     'banner-chevron':{name:'Chevron banner',kind:'banner',price:10},
@@ -91,8 +91,8 @@
   function awardSoloVictory(state) {
     if(state.testMode||state.usedTestMode){const result=document.getElementById('crownReward');if(result)result.textContent='Test match — no Crowns awarded';return Promise.resolve()}
     if (!state.ended || state.pvp || state.spectator || !state.crownMatchId || !Object.hasOwn(silverRewards, state.difficulty)) return Promise.resolve();
-    if(state.difficulty==='Water')return Promise.resolve();
-    if(state.difficulty==='Storm')return Promise.resolve();
+    if(state.difficulty==='Water'&&(!state.water?.completed||!state.water?.bossDefeated))return Promise.resolve();
+    if(state.difficulty==='Storm'&&(!state.storm?.completed||!state.storm?.bossDefeated))return Promise.resolve();
     if(state.difficulty==='Ember'&&!state.ember?.final?.completed)return Promise.resolve();
     const friendlyCastle = state.entities.some(unit => unit.type === 'castle' && unit.side === 0 && unit.hp > 0);
     const enemyCastle = state.entities.some(unit => unit.type === 'castle' && unit.side === 1 && unit.hp > 0);
