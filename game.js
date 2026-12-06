@@ -819,6 +819,32 @@ function personalityWorkerOrders(side,own,base,order){
  }
 }
 function personalityRear(base,side){const f=side===0?1:-1,point={x:base.x-f*3,y:base.y-f*3};return walk(point.x,point.y)&&state.owner[idx(point.x,point.y)]===side?point:base}
+function personalityWorkerDeployments(side,type,base){
+ const threats=state.entities.filter(e=>e.side!==side&&e.hp>0&&state.visible[side][idx(e.x,e.y)]&&upgradeStats(e).dmg>0),cells=[],f=side===0?1:-1;
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const i=idx(x,y),point={x:x+.5,y:y+.5};
+  if(!state.explored[side][i]||state.owner[i]!==side||!walk(x,y)||threats.some(e=>dist(e,point)<attackRange(e)+3))continue;
+  let source=false;for(let dy=-1;dy<=1&&!source;dy++)for(let dx=-1;dx<=1;dx++)if(workerSource({side,type},x+dx,y+dy)){source=true;break}
+  if(source)cells.push(point);
+ }
+ return cells.sort((a,b)=>(dist(a,base)+f*(a.x+a.y-base.x-base.y)*.65)-(dist(b,base)+f*(b.x+b.y-base.x-base.y)*.65));
+}
+function personalityRecoverEconomy(side,p,brain,base,combat,enemies,buy){
+ if(p.name!=='defensive'||p.economyRecovery===false||state.time<90||combat<3)return false;
+ const money=state.money[side],income=incomes(side),own=state.entities.filter(e=>e.side===side&&e.hp>0);
+ const urgent=base.hp<upgradeStats(base).hp*.5&&enemies.some(e=>e.hp>0&&upgradeStats(e).dmg>0&&state.visible[side][idx(e.x,e.y)]&&dist(e,base)<=attackRange(e)+1);
+ if(urgent||money[0]<160||state.time<(brain.personalityRecoveryAt||0))return false;
+ const needsWood=money[1]<160&&income[1]<2.8,needsMiner=money[2]<100&&income[2]<3||money[3]<120&&income[3]<1.5;
+ if(!needsWood&&!needsMiner){brain.personalityEconomyRecovery=null;return false}
+ const type=needsWood||needsMiner&&money[1]<purchaseCost('miner')[1]?'woodcutter':'miner';
+ const limit=type==='woodcutter'?p.woodGoal:p.minerGoal;
+ brain.personalityEconomyRecovery={type,resource:type==='woodcutter'?'Wood':money[2]<100?'Stone':'Iron',at:state.time};
+ if(own.filter(e=>e.type===type).length>=limit)return false;
+ const cells=personalityWorkerDeployments(side,type,base);
+ if(!cells.length){brain.personalityEconomyRecovery.reason='no safe known source';return false}
+ if(buy(type,true,cells[0])){brain.personalityRecoveryAt=state.time+8;brain.personalityRecoveryPurchases=(brain.personalityRecoveryPurchases||0)+1;return true}
+ return false;
+}
 function personalitySwarmThreat(side,base,enemies){
  const approaching=enemies.filter(e=>e.hp>0&&TYPES[e.type].speed&&upgradeStats(e).dmg>0&&state.visible[side][idx(e.x,e.y)]&&dist(e,base)<18);
  let group=[];for(const e of approaching){const cluster=approaching.filter(a=>dist(a,e)<4.5);if(cluster.length>group.length)group=cluster}
@@ -829,9 +855,11 @@ function personalityProcure(side,p,cfg,brain,base,army,enemies,assets,castle){
  const afford=(type,range=6)=>purchaseCost(type,range)?.every((n,k)=>money[k]>=n),target=castle||enemies[0],rear=personalityRear(base,side),f=side===0?1:-1,swarm=p.adaptiveDefense?personalitySwarmThreat(side,base,enemies):null;
  function buy(type,back=false,anchor=null){if(p.adaptiveDefense&&['cannon','cannoneer','mage'].includes(type)&&!swarm)return false;if(!afford(type))return false;let center=anchor||rear;if(TYPES[type].speed&&!back&&target){const forward=force().filter(e=>e.type!=='spawner'&&e.hp>upgradeStats(e).hp*.5&&state.owner[idx(e.x,e.y)]===side).sort((a,b)=>dist(a,target)-dist(b,target))[0];if(forward&&!enemies.some(e=>dist(e,forward)<3))center=forward}
   const cells=[];if(!TYPES[type].speed){const rearward=type==='bank'||type==='beacon';for(let r=2.5;r<=(rearward?6:4);r+=1.5)for(let k=0;k<16;k++){const a=k*Math.PI/8,x=base.x+Math.cos(a)*r,y=base.y+Math.sin(a)*r;if(inside(x,y))cells.push({x,y,score:(rearward?1:-1)*f*(x+y-base.x-base.y)})}cells.sort((a,b)=>a.score-b.score)}else{for(let k=0;k<16;k++){const a=k*2.4;cells.push({x:center.x+Math.cos(a)*(1+k%3),y:center.y+Math.sin(a)*(1+k%3)})}if(['woodcutter','miner'].includes(type)){for(let y=Math.max(0,base.y-7|0);y<Math.min(N,base.y+8);y++)for(let x=Math.max(0,base.x-7|0);x<Math.min(N,base.x+8);x++)if(walk(x,y)&&state.owner[idx(x,y)]===side&&(type==='woodcutter'?state.features[idx(x,y)]===1:[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>inside(x+dx,y+dy)&&state.explored[side][idx(x+dx,y+dy)]&&state.terrain[idx(x+dx,y+dy)]&&state.features[idx(x+dx,y+dy)]!==2)))cells.unshift({x:x+.5,y:y+.5})}}
+  if(p.name==='defensive'&&p.economyRecovery!==false&&['woodcutter','miner'].includes(type)){cells.length=0;cells.push(...personalityWorkerDeployments(side,type,base))}
   if(anchor&&!TYPES[type].speed){const preferred=[anchor];for(let k=0;k<8;k++)preferred.push({x:anchor.x+Math.cos(k*Math.PI/4),y:anchor.y+Math.sin(k*Math.PI/4)});cells.unshift(...preferred)}
   if(['woodcutter','miner'].includes(type))cells.sort((a,b)=>(dist(a,base)+f*(a.x+a.y-base.x-base.y)*.65)-(dist(b,base)+f*(b.x+b.y-base.x-base.y)*.65));for(const cell of cells)if(command(side,{kind:'buy',type,x:cell.x,y:cell.y,...(type==='sniper'?{range:6}:{})})){if(type==='scout')brain.personalityScouts=(brain.personalityScouts||0)+1;if(['woodcutter','miner'].includes(type)){brain.personalityWorkerPurchases||={};brain.personalityWorkerPurchases[type]=(brain.personalityWorkerPurchases[type]||0)+1}return true}return false}
  const combat=force().filter(e=>TYPES[e.type].dmg>0).length,woodWanted=Math.min(p.woodGoal,count('bank')<2?1:2+Math.floor(Math.max(0,now-90)/50)),minerWanted=now<75?0:Math.min(p.minerGoal,1+Math.floor(Math.max(0,now-150)/90));
+ if(personalityRecoverEconomy(side,p,brain,base,combat,enemies,buy))return;
  if(p.adaptiveDefense){
   const direction=swarm||enemies.filter(e=>TYPES[e.type].dmg>0).sort((a,b)=>dist(a,base)-dist(b,base))[0]||{x:base.x+f*10,y:base.y+f*10},d=Math.max(1,dist(direction,base)),dx=(direction.x-base.x)/d,dy=(direction.y-base.y)/d;
   const walls=own().filter(e=>e.type==='wall'),chargers=own().filter(e=>e.type==='charger');
@@ -898,8 +926,8 @@ function personalityProcure(side,p,cfg,brain,base,army,enemies,assets,castle){
   if(command(side,{kind:'research',type:'spawner',branch:p.branches.spawner||3})){brain.personalityBroodMilestone=broodLevel+1;return}
   brain.personalitySavingResearch='spawner L'+(broodLevel+1);return;
  }
- if(!critical&&combat>=3&&count('woodcutter')<woodWanted&&(brain.personalityWorkerPurchases?.woodcutter||0)<p.woodGoal+2&&now>8){if(buy('woodcutter',true))return;if(!count('woodcutter'))return}
- if(!critical&&combat>=4&&count('miner')<minerWanted&&(brain.personalityWorkerPurchases?.miner||0)<p.minerGoal+1&&now>20){if(buy('miner',true))return;if(!count('miner'))return}
+ if(!critical&&combat>=3&&count('woodcutter')<woodWanted&&(brain.personalityWorkerPurchases?.woodcutter||0)<p.woodGoal+2&&now>8){if(buy('woodcutter',true))return;if(!count('woodcutter')&&(p.name!=='defensive'||p.economyRecovery===false||personalityWorkerDeployments(side,'woodcutter',base).length))return}
+ if(!critical&&combat>=4&&count('miner')<minerWanted&&(brain.personalityWorkerPurchases?.miner||0)<p.minerGoal+1&&now>20){if(buy('miner',true))return;if(!count('miner')&&(p.name!=='defensive'||p.economyRecovery===false||personalityWorkerDeployments(side,'miner',base).length))return}
  const towers=own().filter(e=>!TYPES[e.type].speed&&!['castle','bank'].includes(e.type));
  if(!critical&&now>=p.towerAt&&combat>=4&&towers.length<Math.min(p.towerGoal,1+Math.floor((now-p.towerAt)/45))){const type=p.towers[towers.length%p.towers.length];if(buy(type,true))return;if(type!=='tower'&&buy('tower',true))return;if(!towers.length)return}
  if(!critical&&now>=45&&count('bank')>=1&&towers.length&&!brain.personalityFirstUpgrade){const tower=towers.find(e=>upgradeRecord(e).level===1);if(tower){if(command(side,{kind:'upgradeTower',id:tower.id,branch:p.branches[tower.type]||1}))brain.personalityFirstUpgrade=true;return}else brain.personalityFirstUpgrade=true}
@@ -911,8 +939,6 @@ function personalityProcure(side,p,cfg,brain,base,army,enemies,assets,castle){
  const carrierTarget=now<p.carrierAt?0:Math.min(p.carrierGoal,1+Math.floor((now-p.carrierAt)/90));if((!critical||p.name==='defensive'&&base.hp>upgradeStats(base).hp*.3)&&combat>=5&&count('spawner')<carrierTarget){if(buy('spawner',true))return;brain.personalitySaving='spawner';if(money[0]<600||money[1]<160||money[2]<100||money[3]<120)return}else brain.personalitySaving=null;
  for(let n=0;n<cfg.batch;n++){if(own().length>=150)break;const weights={...p.weights};if(phase==='poke'){weights.soldier*=1.4;weights.rider=(weights.rider||1)*1.5;weights.spawner=0}if(p.name==='defensive'&&now<60)weights.soldier*=1.5;const ranked=Object.entries(weights).filter(([type,w])=>w>0&&!(type==='scout'&&(!p.scoutSupport||count('scout')>=2||(brain.personalityScouts||0)>=2))&&!(type==='spawner'&&count(type)>=carrierTarget)&&!(type==='medic'&&count(type)>=Math.max(1,Math.ceil(combat/4)))&&!(type==='banner'&&count(type)>=2)&&!(type==='thief'&&count(type)>=2)).map(([type,w])=>({type,score:w/(count(type)+1)})).sort((a,b)=>b.score-a.score||a.type.localeCompare(b.type));if(!critical&&ranked[0]&&p.core.includes(ranked[0].type)&&!afford(ranked[0].type))return;let bought=false;for(const {type}of ranked){if(!afford(type))continue;if(buy(type,type==='spawner'||type==='medic'||type==='banner')){bought=true;break}}if(!bought)break}
 }
-
-
 
 const canvas=$('map'),ctx=canvas.getContext('2d'),mini=$('mini'),mc=mini.getContext('2d');let width=1,height=1,dpr=1;
 function resize(){dpr=Math.min(devicePixelRatio||1,2);width=canvas.clientWidth;height=canvas.clientHeight;canvas.width=width*dpr;canvas.height=height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}new ResizeObserver(resize).observe(canvas);
