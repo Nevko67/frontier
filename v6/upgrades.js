@@ -105,7 +105,15 @@ function applyUpgradeDamage(e,damage){
  if(phantom&&!e.phaseUsed){e.phaseUsed=true;e.phaseUntil=state.time+(e.broodVariant==='phantom'?1:u.level===5?3:2);return}
  e.lastHit=state.time;e.hp-=damage*(upgradeStats(e).damageTaken||1)*(e.exposedUntil>state.time?1.15:1);stormDamageThreshold(e);waterDamageThreshold(e);coldDamageThreshold(e);revolutionaryThreshold(e);
 }
-function upgradeAbilityTick(dt){
+function repairStructure(target,amount,dt){
+ if(target.hp<=0||amount<=0)return;
+ if(target.type==='castle'){
+  if(target.castleRepairAt!==state.time){target.castleRepairAt=state.time;target.castleRepairUsed=0}
+  amount=Math.min(amount,Math.max(0,dt-(target.castleRepairUsed||0)));
+ }
+ const restored=Math.max(0,Math.min(amount,upgradeStats(target).hp-target.hp));
+ target.hp+=restored;if(target.type==='castle')target.castleRepairUsed=(target.castleRepairUsed||0)+restored;
+}function upgradeAbilityTick(dt){
  for(const e of state.entities){e.rally=0;e.moveAura=0;e.protection=0;e.attackSlow=0;e.freezeShield=0;e.coldShield=0;if(e.previousPosition)e.travel=(e.travel||0)+dist(e,e.previousPosition);e.previousPosition={x:e.x,y:e.y}}
  const alive=state.entities.filter(e=>e.hp>0);
  for(const e of alive){const u=upgradeRecord(e),high=u.level===5,t=upgradeStats(e);
@@ -113,7 +121,7 @@ function upgradeAbilityTick(dt){
   if(phased(e))continue;
   if(u.level>=4){
    if(e.type==='wall'&&u.branch===3&&state.time-(e.lastHit||0)>=(high?3:5))e.hp=Math.min(t.hp,e.hp+(high?14:8)*dt);
-   if(e.type==='woodcutter'&&u.branch===3){const target=alive.filter(a=>a.side===e.side&&!TYPES[a.type].speed&&a.hp<upgradeStats(a).hp&&dist(e,a)<=2).sort((a,b)=>a.hp/upgradeStats(a).hp-b.hp/upgradeStats(b).hp)[0];if(target)target.hp=Math.min(upgradeStats(target).hp,target.hp+(high?4:2)*dt)}
+   if(e.type==='woodcutter'&&u.branch===3){const target=alive.filter(a=>a.side===e.side&&!TYPES[a.type].speed&&a.hp<upgradeStats(a).hp&&dist(e,a)<=2).sort((a,b)=>a.hp/upgradeStats(a).hp-b.hp/upgradeStats(b).hp)[0];if(target)repairStructure(target,(high?4:2)*dt,dt)}
    if(e.type==='spawner'&&u.branch===3){e.broodHeal=(e.broodHeal||0)+dt;if(e.broodHeal>=3){e.broodHeal=0;for(const child of alive.filter(a=>a.spawnedBy===e.id&&dist(e,a)<=(high?5:4)))child.hp=Math.min(upgradeStats(child).hp,child.hp+(high?10:6))}}
    for(const ally of alive){const d=dist(e,ally);if(ally.side===e.side){if(e.type==='scout'&&u.branch===3&&d<=4)ally.moveAura=Math.max(ally.moveAura,high?.15:.1);if(e.type==='banner'&&u.branch===2&&d<=4)ally.rally=Math.max(ally.rally,high?.25:.15);if(e.type==='banner'&&u.branch===3&&d<=4||e.type==='beacon'&&u.branch===3&&d<=(high?8:6)){ally.freezeShield=Math.max(ally.freezeShield,high?.6:.3);ally.coldShield=Math.max(ally.coldShield,high?.75:.5)}if(e.type==='guard'&&u.branch===3&&d<=4&&['woodcutter','miner','medic','banner','spawner'].includes(ally.type))ally.protection=Math.max(ally.protection,high?.3:.15)}else if(e.type==='charger'&&u.branch===3&&d<=t.range)ally.attackSlow=Math.max(ally.attackSlow,high?.5:.25)}
   }
