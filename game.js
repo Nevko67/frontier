@@ -432,9 +432,9 @@ function rosterPowers(dt){const existing=state.entities.slice(),slow=new Map(),h
   if(e.type==='medic'||e.type==='beacon'){
    const clean=e.type==='medic'&&u.level>=4&&u.branch===3;
    const targets=existing.filter(a=>a.id!==e.id&&a.side===e.side&&a.hp>0&&(a.hp<upgradeStats(a).hp||clean&&(a.exposure>0||a.frozen>0))&&!healed.has(a.id)&&dist(e,a)<=t.range&&(e.type==='medic'?TYPES[a.type].speed:!TYPES[a.type].speed)).sort((a,b)=>a.hp/upgradeStats(a).hp-b.hp/upgradeStats(b).hp);
-   for(const a of targets.slice(0,t.healTargets||1)){a.hp=Math.min(upgradeStats(a).hp,a.hp+(t.healing||6)*dt*(e.type==='beacon'&&!e.supplied?.15:1));if(clean){a.exposure=0;a.cold=false;a.frozen=Math.max(0,(a.frozen||0)-dt*(u.level===5?4:2))}healed.add(a.id)}
+   for(const a of targets.slice(0,t.healTargets||1)){const amount=(t.healing||6)*dt*(e.type==='beacon'&&!e.supplied?.15:1);if(e.type==='beacon')repairStructure(a,amount,dt);else a.hp=Math.min(upgradeStats(a).hp,a.hp+amount);if(clean){a.exposure=0;a.cold=false;a.frozen=Math.max(0,(a.frozen||0)-dt*(u.level===5?4:2))}healed.add(a.id)}
   }
-  if(e.type==='spawner'){const brood=broodConfig(e);e.spawnClock=(e.spawnClock||0)+dt;if(e.spawnClock+1e-9>=brood.interval){const children=existing.filter(a=>a.hp>0&&a.spawnedBy===e.id).length;if(children<brood.cap&&state.entities.filter(a=>a.side===e.side).length<160){for(let k=0;k<12;k++){const angle=k*Math.PI/6,x=e.x+Math.cos(angle)*1.3,y=e.y+Math.sin(angle)*1.3;if(walk(x,y)&&state.owner[idx(x,y)]===e.side){const child=spawn(e.side,brood.type,x,y);child.spawnedBy=e.id;child.broodVariant=brood.variant;child.hp=upgradeStats(child).hp;child.auto=true;child.order='auto';e.spawnClock=0;break}}}else e.spawnClock=brood.interval}}
+  if(e.type==='spawner'){if(personalityReserveBroodSlot(e))continue;const brood=broodConfig(e);e.spawnClock=(e.spawnClock||0)+dt;if(e.spawnClock+1e-9>=brood.interval){const children=existing.filter(a=>a.hp>0&&a.spawnedBy===e.id).length;if(children<brood.cap&&state.entities.filter(a=>a.side===e.side).length<160){for(let k=0;k<12;k++){const angle=k*Math.PI/6,x=e.x+Math.cos(angle)*1.3,y=e.y+Math.sin(angle)*1.3;if(walk(x,y)&&state.owner[idx(x,y)]===e.side){const child=spawn(e.side,brood.type,x,y);child.spawnedBy=e.id;child.broodVariant=brood.variant;child.hp=upgradeStats(child).hp;child.auto=true;child.order='auto';e.spawnClock=0;break}}}else e.spawnClock=brood.interval}}
  }
  for(const a of existing){if(a.hp<=0||!TYPES[a.type].speed)continue;let strength=0;for(const e of existing.filter(e=>e.hp>0&&e.side!==a.side&&e.type==='charger'&&state.visible[e.side][idx(a.x,a.y)]&&dist(e,a)<=attackRange(e))){const u=upgradeRecord(e),stats=upgradeStats(e),supplied=e.supplied?1:.15;drains[a.side]+=(stats.drain||2.4)*supplied*dt;if(!(u.level>=4&&u.branch===3))strength=Math.max(strength,(stats.slow||.5)*supplied)}if(strength)slow.set(a.id,1-strength);if(a.slowUntil>state.time)slow.set(a.id,Math.min(slow.get(a.id)||1,a.upgradeSlow||.7));if(a.moveAura)slow.set(a.id,(slow.get(a.id)||1)*(1+a.moveAura))}
  for(const e of existing)if(e.hp>0&&!phased(e)&&e.type==='thief'){const castle=existing.find(a=>a.hp>0&&a.side!==e.side&&a.type==='castle'&&state.visible[e.side][idx(a.x,a.y)]&&dist(e,a)<=attackRange(e));if(castle){let vault=0;for(const bank of existing.filter(a=>a.side===castle.side&&a.type==='bank'&&a.hp>0&&a.supplied&&dist(a,castle)<=9)){const u=upgradeRecord(bank);if(u.level>=4&&u.branch===1)vault=Math.max(vault,u.level===5?.4:.2)}drains[castle.side]+=(upgradeStats(e).theft||6)*dt*(1-vault)}}
@@ -502,6 +502,7 @@ function botPlan(side=1){
  for(const e of explorers){const threat=enemies.find(t=>dist(e,t)<attackRange(t)+4);e.botRetreat=!!threat;if(threat){const d=Math.max(.1,dist(e,threat)),away={x:Math.max(.5,Math.min(N-.5,e.x+(e.x-threat.x)/d*9)),y:Math.max(.5,Math.min(N-.5,e.y+(e.y-threat.y)/d*9))};order(e,!blocked[idx(away.x,away.y)]?away:assets.slice().sort((a,b)=>(dist(e,a)+pressure(a)*3)-(dist(e,b)+pressure(b)*3))[0]);continue}if(e.path.length>2&&!e.path.some(p=>blocked[idx(p.x,p.y)]))continue;let target=frontier.filter(p=>frontierUsed.every(q=>dist(p,q)>12)).sort((a,b)=>(dist(e,a)+.4*directionScore(a)+pressure(a)*3)-(dist(e,b)+.4*directionScore(b)+pressure(b)*3))[0];if(target){frontierUsed.push(target);order(e,target)}}
  if(personality)personalityWorkerOrders(side,own,base,order);
  const force=army.filter(e=>!explorerIds.has(e.id)&&(!personality||!['woodcutter','miner'].includes(e.type)));
+ const assault=personalityFinishPlan(side,personality,brain,base,own,enemies,castle);
  const plan=brain.botPlan||(brain.botPlan={attacking:false});
  if(!castle||force.length<Math.ceil(cfg.attack*.55)||personality?.name==='neutral'&&state.time>=personality.pivotAt&&state.time<personality.pivotAt+45)plan.attacking=false;
  let rally=force.length?{x:force.map(e=>e.x).sort((a,b)=>a-b)[force.length>>1],y:force.map(e=>e.y).sort((a,b)=>a-b)[force.length>>1]}:base;
@@ -512,6 +513,7 @@ function botPlan(side=1){
  const averagePower=force.reduce((v,e)=>v+strength(e),0)/Math.max(1,force.length),defenseCount=danger.length?Math.max(cfg.reserve,Math.ceil(danger.reduce((v,e)=>v+strength(e),0)*1.3/Math.max(1,averagePower))):cfg.reserve;
  const defenders=force.slice().sort((a,b)=>dist(a,danger[0]||base)-dist(b,danger[0]||base)).slice(0,defenseCount);const defending=new Set(defenders.map(e=>e.id));
  for(const e of force){
+  if(assault&&personalityAssaultOrder(e,assault,side,base,own,enemies,order))continue;
   if(personality&&e.type==='spawner'){e.botRetreat=false;const rear=personalityRear(base,side);if(dist(e,rear)>1.5)order(e,rear);else e.path=[];continue}
   if(e.type==='medic'||e.type==='spawner'||personality&&e.type==='banner'){e.botRetreat=false;const target=supportTarget(e,army);if(target&&dist(e,target)>2)order(e,target);else e.path=[];continue}
   if(e.type==='thief'&&castle){e.botRetreat=false;order(e,castle);continue}
@@ -850,14 +852,164 @@ function personalitySwarmThreat(side,base,enemies){
  let group=[];for(const e of approaching){const cluster=approaching.filter(a=>dist(a,e)<4.5);if(cluster.length>group.length)group=cluster}
  return group.length>=5?{count:group.length,x:group.reduce((n,e)=>n+e.x,0)/group.length,y:group.reduce((n,e)=>n+e.y,0)/group.length}:null;
 }
+// Defensive endgame policy. Reserves are leftover resources, never extra income.
+const DEFENSIVE_PUSH_RESERVE=[4800,1600,1000,1200];
+const DEFENSIVE_ROUTE_CACHE=new WeakMap();
+function personalityFinishEnabled(p){return p?.name==='defensive'&&p.finishing!==false&&p.economyRecovery!==false}
+function personalityBrain(side){return state.spectator?(state.botStates[side]||(state.botStates[side]={})):state}
+function personalityFinishFunded(side,price=[0,0,0,0]){return state.money[side].every((n,k)=>n-price[k]>=DEFENSIVE_PUSH_RESERVE[k])}
+function personalityForwardWallSites(c,own){
+ if(c?.phase!=='push'||!c.target)return [];
+ const carriers=own.filter(e=>e.hp>0&&c.carrierIds?.includes(e.id));if(!carriers.length)return [];
+ const center={x:carriers.reduce((n,e)=>n+e.x,0)/carriers.length,y:carriers.reduce((n,e)=>n+e.y,0)/carriers.length},distance=dist(center,c.target);
+ if(distance>TYPES.castle.claim+6||distance<TYPES.castle.claim+1||carriers.filter(e=>dist(e,center)<4).length<Math.ceil(carriers.length*.7))return [];
+ const dx=(c.target.x-center.x)/distance,dy=(c.target.y-center.y)/distance,walls=own.filter(e=>e.hp>0&&e.type==='wall'),sites=[];
+ for(const lane of [0,-2.5,2.5,-5,5]){const p={x:Math.floor(center.x+dx*1.25-dy*lane)+.5,y:Math.floor(center.y+dy*1.25+dx*lane)+.5};if(inside(p.x,p.y)&&dist(p,c.target)>TYPES.castle.claim+.75&&!walls.some(w=>dist(w,p)<1.6))sites.push(p)}
+ return sites;
+}
+function personalitySafePoint(side,desired,fallback,enemies,pad=2){
+ const cells=[];for(let r=0;r<=4;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
+  if(r&&Math.max(Math.abs(dx),Math.abs(dy))!==r)continue;const x=Math.floor(desired.x)+dx,y=Math.floor(desired.y)+dy;if(!inside(x,y))continue;
+  const i=idx(x,y),p={x:x+.5,y:y+.5};if(!state.explored[side][i]||state.owner[i]!==side||!walk(x,y)||enemies.some(e=>e.hp>0&&upgradeStats(e).dmg>0&&state.visible[side][idx(e.x,e.y)]&&dist(e,p)<attackRange(e)+pad))continue;cells.push(p);
+ }return cells.sort((a,b)=>dist(a,desired)-dist(b,desired))[0]||fallback;
+}
+function personalityFinishPlan(side,p,brain,base,own,enemies,castle){
+ if(!personalityFinishEnabled(p))return null;
+ const now=state.time,c=brain.personalityCampaign||(brain.personalityCampaign={phase:'hold',attempt:0,reserve:DEFENSIVE_PUSH_RESERVE.slice(),observations:[],previousIds:[],losses:0,lastCastleDamage:0,nextTry:0}),oldPhase=c.phase,oldReason=c.reason;
+ const alive=own.filter(e=>e.hp>0),ids=new Set(alive.map(e=>e.id)),territory=state.owner.filter(n=>n===side).length;
+ c.losses+=c.previousIds.filter(id=>!ids.has(id)).length;c.previousIds=alive.map(e=>e.id);
+ const diagnostics=brain.personalityDiagnostics||(brain.personalityDiagnostics={requests:0,bought:0,failures:{}});if(c.lastDiagnosticAt!==undefined&&c.previouslyAtCap)diagnostics.capSeconds=(diagnostics.capSeconds||0)+Math.min(5,Math.max(0,now-c.lastDiagnosticAt));c.lastDiagnosticAt=now;c.previouslyAtCap=alive.length>=160;
+ const seenCastle=enemies.find(e=>e.type==='castle'&&e.hp>0&&state.visible[side][idx(e.x,e.y)]);
+ if(seenCastle){if(c.enemyHP!==undefined&&seenCastle.hp<c.enemyHP-1)c.lastCastleDamage=now;c.enemyHP=seenCastle.hp}
+ if(!c.observations.length||now-c.observations.at(-1).at>=15){c.observations.push({at:now,territory,losses:c.losses});while(c.observations.length>1&&c.observations[1].at<=now-180)c.observations.shift()}
+ const first=c.observations[0],front=alive.filter(e=>['soldier','knight','rider'].includes(e.type)&&e.hp>=upgradeStats(e).hp*.4),carriers=alive.filter(e=>e.type==='spawner'),combat=alive.filter(e=>TYPES[e.type].speed&&upgradeStats(e).dmg>0);
+ c.stalled=now>=360&&now-first.at>=165&&territory<=first.territory+12&&now-c.lastCastleDamage>=180&&(c.losses-first.losses>=8||combat.length>=20);
+ c.mature=now>=360&&carriers.length>=4&&combat.length>=16;c.supportGoals=c.stalled||['assemble','push'].includes(c.phase)?{siege:3,medic:4,banner:1,rider:4,cannoneer:3,archer:6}:{siege:3,medic:3,banner:1};
+ c.buildGoals={wall:6,charger:2,beacon:2,sniper:2};if(personalitySwarmThreat(side,base,enemies))c.buildGoals.cannon=2;
+ const count=t=>alive.filter(e=>e.type===t).length;c.neededSupport=Object.entries(c.supportGoals).filter(([t,n])=>count(t)<n).map(([type,n])=>({type,missing:n-count(type)}));
+ c.productionReady=count('bank')>=15&&carriers.length>=20;c.trainingReady=(state.research?.[side]?.knight?.level||1)>=5&&(state.research?.[side]?.spawner?.level||1)>=5&&['cannoneer','medic'].every(type=>!count(type)||(state.research?.[side]?.[type]?.level||1)>=5);
+ const banked=state.money[side];c.reserveReady=personalityFinishFunded(side);c.resourceShortages=c.reserve.map((n,k)=>Math.max(0,Math.ceil(n-banked[k])));
+ c.reservedSlots=0;if(c.mature){for(const {type,missing}of c.neededSupport){const price=purchaseCost(type);if(price.every((n,k)=>banked[k]>=n)&&(c.phase==='hold'||c.phase==='recover'||personalityFinishFunded(side,price)))c.reservedSlots+=missing}
+  c.reservedSlots+=personalityForwardWallSites(c,alive).length;
+  for(const [type,goal]of [['bank',15],['spawner',20]])if(count(type)<goal&&purchaseCost(type).every((v,k)=>banked[k]>=v))c.reservedSlots+=goal-count(type);
+  if(now>=(c.nextBuild||0)&&Object.entries(c.buildGoals).some(([t,n])=>count(t)<n&&purchaseCost(t).every((v,k)=>banked[k]>=v)))c.reservedSlots+=2;c.reservedSlots=Math.min(12,c.reservedSlots)}
+ const threat=enemies.some(e=>e.hp>0&&upgradeStats(e).dmg>0&&dist(e,base)<10),homeDanger=threat&&base.hp<upgradeStats(base).hp*.65;
+ if(c.phase==='recover'||threat&&base.hp<upgradeStats(base).hp*.85)c.reservedSlots=0;
+ function retreat(reason){c.phase='recover';c.reason=reason;c.nextTry=now+120;c.recoverUntil=now+45;c.reservedSlots=0}
+ if(c.phase==='recover'&&now>=(c.recoverUntil||0)){c.phase='hold';c.carrierIds=[];c.escortIds=[]}
+ if(c.phase==='hold'){
+  c.reason=!c.mature?'Building the army':!c.productionReady?'Building 15 Banks and 20 Carriers':!c.trainingReady?'Training brood Knights before the assault':!c.stalled?'Holding / making progress':!c.reserveReady?'Gathering the recovery reserve':!castle?'Locating the opposing castle':homeDanger?'Defending home':'Preparing an assault';
+  if(c.mature&&c.productionReady&&c.trainingReady&&c.stalled&&c.reserveReady&&castle&&!homeDanger&&now>=c.nextTry&&front.length>=12){
+   const chosen=carriers.filter(e=>e.hp>=upgradeStats(e).hp*.75).sort((a,b)=>b.hp/upgradeStats(b).hp-a.hp/upgradeStats(a).hp||a.id-b.id).slice(0,Math.floor(carriers.length/2));
+   if(chosen.length>=2){c.phase='assemble';c.attempt++;c.startedAt=now;c.carrierIds=chosen.map(e=>e.id);c.initialCarriers=chosen.length;c.target={x:castle.x,y:castle.y,id:castle.id};
+    const d=Math.max(1,dist(base,castle)),dx=(castle.x-base.x)/d,dy=(castle.y-base.y)/d,flank=c.attempt%2?1:-1;
+    c.rally=personalitySafePoint(side,{x:base.x+dx*9-dy*flank*4,y:base.y+dy*9+dx*flank*4},personalityRear(base,side),enemies);
+    c.waypoint=personalitySafePoint(side,{x:(base.x+castle.x)/2-dy*flank*7,y:(base.y+castle.y)/2+dx*flank*7},c.rally,enemies);c.initialTerritory=territory;c.lastPushProgress=now;c.reason='Gathering escorts and half the Carriers';
+   }
+  }
+ }
+ if(['assemble','push'].includes(c.phase)){
+  c.homeIds=front.slice().sort((a,b)=>dist(a,base)-dist(b,base)).slice(0,16).map(e=>e.id);
+  c.escortIds=front.filter(e=>!c.homeIds.includes(e.id)).sort((a,b)=>dist(a,c.rally)-dist(b,c.rally)).slice(0,Math.max(12,c.initialCarriers*4)).map(e=>e.id);
+  const liveCarriers=carriers.filter(e=>c.carrierIds.includes(e.id));
+  if(homeDanger)retreat('Castle needs its reserve');else if(!c.reserveReady)retreat('Rebuilding reserve is no longer available');else if(liveCarriers.length<Math.ceil(c.initialCarriers*.5)||c.escortIds.length<8)retreat('Escort or Carrier losses');
+  else if(c.phase==='assemble'){
+   const readyCarriers=liveCarriers.filter(e=>dist(e,c.rally)<7).length,readyEscorts=front.filter(e=>c.escortIds.includes(e.id)&&dist(e,c.rally)<8).length;
+   const supportReady=count('medic')>=2&&count('rider')>=2&&count('cannoneer')>=2&&count('archer')>=3&&count('siege')>=1;
+   if(now-c.startedAt>=15&&supportReady&&readyCarriers>=Math.ceil(liveCarriers.length*.7)&&readyEscorts>=Math.ceil(c.escortIds.length*.6)){c.phase='push';c.pushAt=now;c.lastPushProgress=now;c.reason='Protected Carrier advance'}
+   else if(now-c.startedAt>90)retreat('Assembly did not converge; try the other flank next');
+  }else{
+   if(c.lastCastleDamage>=c.pushAt||territory>c.initialTerritory+20){c.lastPushProgress=now;c.initialTerritory=Math.max(territory,c.initialTerritory);c.pushAt=now}
+   if(now-c.lastPushProgress>180)retreat('No breakthrough; regroup and change approach');
+  }
+ }
+ if(oldPhase!==c.phase||oldReason!==c.reason){c.events||=[];c.events.push({at:now,phase:c.phase,reason:c.reason,carriers:c.carrierIds?.length||0,escorts:c.escortIds?.length||0,money:state.money[side].slice()});c.events=c.events.slice(-40)}
+ return c;
+}
+function personalityReserveBroodSlot(e){
+ if(state.pvp||!state.spectator&&e.side!==1||!personalityFinishEnabled(botPersonality(e.side)))return false;
+ const c=personalityBrain(e.side).personalityCampaign;if(!c?.reservedSlots)return false;
+ return state.entities.filter(a=>a.side===e.side&&a.hp>0).length>=160-c.reservedSlots;
+}
+function personalityBudgetCommand(side,cmd){
+ if(!personalityFinishEnabled(botPersonality(side)))return command(side,cmd);
+ const c=personalityBrain(side).personalityCampaign;
+ if(c&&['assemble','push'].includes(c.phase)){
+  const base=state.entities.find(e=>e.side===side&&e.type==='castle'&&e.hp>0),emergency=base&&base.hp<upgradeStats(base).hp*.5&&state.entities.some(e=>e.side!==side&&e.hp>0&&state.visible[side][idx(e.x,e.y)]&&upgradeStats(e).dmg>0&&dist(e,base)<10);
+  let price=null;if(cmd.kind==='buy')price=purchaseCost(cmd.type,cmd.range||6);
+  if(cmd.kind==='research')price=upgradeCost(cmd.type,(state.research?.[side]?.[cmd.type]?.level||1)+1,null);
+  if(cmd.kind==='upgradeTower'){const e=state.entities.find(e=>e.id===cmd.id&&e.side===side);if(e)price=upgradeCost(e.type,upgradeRecord(e).level+1,e)}
+  if(price&&!emergency&&!personalityFinishFunded(side,price)){const d=personalityBrain(side).personalityDiagnostics||(personalityBrain(side).personalityDiagnostics={});d.reserveBlocks=(d.reserveBlocks||0)+1;d.lastFailure='Recovery reserve protected';return false}
+ }
+ return command(side,cmd);
+}
+function personalityFinishingPurchases(side,p,brain,base,critical,buy){
+ if(!personalityFinishEnabled(p))return false;const c=brain.personalityCampaign;if(!c?.mature||!c.productionReady&&!['assemble','push'].includes(c.phase))return false;
+ const own=state.entities.filter(e=>e.side===side&&e.hp>0),count=t=>own.filter(e=>e.type===t).length,money=state.money[side];
+ const pushing=['assemble','push'].includes(c.phase),carriers=own.filter(e=>c.carrierIds?.includes(e.id));
+ const center=carriers.length?{x:carriers.reduce((n,e)=>n+e.x,0)/carriers.length,y:carriers.reduce((n,e)=>n+e.y,0)/carriers.length}:base;
+ const enemies=state.entities.filter(e=>e.side!==side&&e.hp>0&&state.visible[side][idx(e.x,e.y)]),anchor=pushing?personalitySafePoint(side,center,personalityRear(base,side),enemies,3):null;
+ if(!critical){
+  const knightLevel=state.research?.[side]?.knight?.level||1,knightPrice=upgradeCost('knight',knightLevel+1,null);if(count('knight')>=12&&knightLevel<5&&knightPrice){if(state.time>=(c.nextKnightResearch||0)&&personalityFinishFunded(side,knightPrice)&&personalityBudgetCommand(side,{kind:'research',type:'knight',branch:1}))c.nextKnightResearch=state.time+5;return true}
+  for(const [type,branch]of [['spawner',3],['cannoneer',3],['medic',1]]){const level=state.research?.[side]?.[type]?.level||1,price=upgradeCost(type,level+1,null);if(count(type)>0&&level<5&&price){if(personalityFinishFunded(side,price)&&personalityBudgetCommand(side,{kind:'research',type,branch}))return true;if(pushing||c.productionReady)return true}}
+  if(pushing&&state.time>=(c.nextForwardWall||0)){for(const site of personalityForwardWallSites(c,own))if(buy('wall',true,site,true)){c.nextForwardWall=state.time+3;return true}}
+  for(const {type}of c.neededSupport)if(buy(type,true,anchor))return true;
+  if(state.time>=(c.nextBuild||0)&&money[0]>=1000&&money[1]>=100&&money[2]>=120){
+   for(const [type,goal]of Object.entries(c.buildGoals))if(count(type)<goal&&buy(type,true)){c.nextBuild=state.time+15;return true}
+  }
+  if(state.time>=(c.nextResearch||0)&&money[0]>=2000){for(const type of ['siege','medic']){const level=state.research?.[side]?.[type]?.level||1;if(count(type)>=2&&level<4&&personalityBudgetCommand(side,{kind:'research',type,branch:p.branches[type]||1})){c.nextResearch=state.time+15;return true}}}
+ }
+ return false;
+}
+function personalityCarrierPath(e,side,base,goal,enemies){
+ let cache=DEFENSIVE_ROUTE_CACHE.get(state);if(!cache||cache.at!==state.time){cache={at:state.time,sides:[]};DEFENSIVE_ROUTE_CACHE.set(state,cache)}
+ if(!cache.sides[side]){
+  const threats=enemies.filter(a=>a.hp>0&&upgradeStats(a).dmg>0&&state.visible[side][idx(a.x,a.y)]).map(a=>({x:a.x,y:a.y,reach:attackRange(a)+2})),risk=new Float32Array(SIZE),known=new Uint8Array(SIZE);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=idx(x,y);known[i]=state.explored[side][i]&&!state.terrain[i];for(const a of threats)risk[i]=Math.max(risk[i],a.reach-Math.hypot(a.x-x-.5,a.y-y-.5))}
+  cache.sides[side]={risk,known};
+ }
+ const {risk,known}=cache.sides[side],origin=idx(e.x,e.y),startRisk=risk[origin],leavingLostLand=state.owner[origin]!==side,blocked={};
+ for(let i=0;i<SIZE;i++)if(!known[i]||state.owner[i]!==side&&!(leavingLostLand&&Math.hypot(i%N+.5-base.x,(i/N|0)+.5-base.y)<dist(e,base)+1)||risk[i]>0&&(startRisk<=0||risk[i]>=startRisk-.01))blocked[i]=true;
+ return pathfind(e,goal,blocked);
+}
+function personalityAssaultOrder(e,c,side,base,own,enemies,order){
+ if(!c||!['assemble','push','recover'].includes(c.phase))return false;
+ const carriers=own.filter(a=>a.hp>0&&c.carrierIds?.includes(a.id)),escorts=own.filter(a=>a.hp>0&&c.escortIds?.includes(a.id));
+ const center=carriers.length?{x:carriers.reduce((n,a)=>n+a.x,0)/carriers.length,y:carriers.reduce((n,a)=>n+a.y,0)/carriers.length}:c.rally||base;
+ const target=c.target||base,d=Math.max(1,dist(center,target)),dx=(target.x-center.x)/d,dy=(target.y-center.y)/d;
+ function move(p){delete e.focusTarget;delete e.lastTargetPosition;e.attackMove=true;e.auto=false;e.botRetreat=false;order(e,p)}
+ if(c.carrierIds?.includes(e.id)){
+  let goal=personalityRear(base,side);
+  if(c.phase==='assemble')goal=c.rally;
+  const advancing=c.phase==='push'&&e.hp>=upgradeStats(e).hp*.55&&escorts.length>=8;
+  if(advancing){const approach=Math.max(1,dist(base,target)),ux=(target.x-base.x)/approach,uy=(target.y-base.y)/approach,lane=(c.carrierIds.indexOf(e.id)%5-2)*1.25,standOff=TYPES.castle.claim+2.5;goal={x:Math.max(.5,Math.min(N-.5,target.x-ux*standOff-uy*lane)),y:Math.max(.5,Math.min(N-.5,target.y-uy*standOff+ux*lane))}}
+  move(goal);if(advancing){const blocked={},limit=Math.min(TYPES.castle.claim+1,dist(e,target)-.01);for(let i=0;i<SIZE;i++)if(Math.hypot(i%N+.5-target.x,(i/N|0)+.5-target.y)<limit)blocked[i]=true;e.path=pathfind(e,goal,blocked)}else e.path=personalityCarrierPath(e,side,base,goal,enemies);e.botRetreat=!advancing;return true;
+ }
+ if(c.homeIds?.includes(e.id)){
+  const danger=enemies.filter(a=>a.hp>0&&dist(a,base)<9).sort((a,b)=>dist(a,base)-dist(b,base))[0];move(danger||{x:base.x+dx*2,y:base.y+dy*2});return true;
+ }
+ const escort=c.escortIds?.includes(e.id),support=['siege','medic','banner','cannoneer','mage','archer'].includes(e.type);
+ if(!escort&&!support)return false;
+ if(c.phase==='recover'){if(escort||e.type==='medic')move(c.rally||base);return escort||e.type==='medic'}
+ if(c.phase==='assemble'){move({x:c.rally.x+dx*(escort?2:0),y:c.rally.y+dy*(escort?2:0)});return true}
+ const carrierThreat=enemies.filter(a=>a.hp>0&&upgradeStats(a).dmg>0&&carriers.some(b=>dist(a,b)<attackRange(a)+4)).sort((a,b)=>dist(a,center)-dist(b,center))[0];
+ if(e.type==='medic'){const hurt=carriers.filter(a=>a.hp<upgradeStats(a).hp*.8).sort((a,b)=>a.hp-b.hp)[0],patient=hurt||center;move({x:patient.x-dx*2,y:patient.y-dy*2});return true}
+ const seenCastle=enemies.find(a=>a.id===target.id&&a.hp>0);
+ if(carrierThreat&&carriers.some(a=>a.hp<upgradeStats(a).hp*.55)&&dist(e,carrierThreat)<8){move(carrierThreat);e.order='focus';e.focusTarget=carrierThreat.id;e.lastTargetPosition={x:carrierThreat.x,y:carrierThreat.y};return true}
+ if(seenCastle&&dist(e,seenCastle)<=attackRange(e)+2){move(seenCastle);e.order='focus';e.focusTarget=seenCastle.id;e.lastTargetPosition={x:seenCastle.x,y:seenCastle.y};return true}
+ // Commit to the castle, rather than making the escorts and Carriers wait on each other.
+ move(target);return true;
+}
+
 function personalityProcure(side,p,cfg,brain,base,army,enemies,assets,castle){
  const now=state.time,money=state.money[side],own=()=>state.entities.filter(e=>e.side===side&&e.hp>0),count=t=>own().filter(e=>e.type===t).length,force=()=>own().filter(e=>TYPES[e.type].speed&&!['woodcutter','miner','scout'].includes(e.type)),critical=enemies.some(e=>dist(e,base)<=10)&&base.hp<upgradeStats(base).hp*.85;
  const afford=(type,range=6)=>purchaseCost(type,range)?.every((n,k)=>money[k]>=n),target=castle||enemies[0],rear=personalityRear(base,side),f=side===0?1:-1,swarm=p.adaptiveDefense?personalitySwarmThreat(side,base,enemies):null;
- function buy(type,back=false,anchor=null){if(p.adaptiveDefense&&['cannon','cannoneer','mage'].includes(type)&&!swarm)return false;if(!afford(type))return false;let center=anchor||rear;if(TYPES[type].speed&&!back&&target){const forward=force().filter(e=>e.type!=='spawner'&&e.hp>upgradeStats(e).hp*.5&&state.owner[idx(e.x,e.y)]===side).sort((a,b)=>dist(a,target)-dist(b,target))[0];if(forward&&!enemies.some(e=>dist(e,forward)<3))center=forward}
+ function buy(type,back=false,anchor=null,exact=false){const campaign=brain.personalityCampaign,diag=personalityFinishEnabled(p)?(brain.personalityDiagnostics||(brain.personalityDiagnostics={requests:0,bought:0,failures:{}})):null;const fail=reason=>{if(diag){diag.failures[reason]=(diag.failures[reason]||0)+1;diag.lastFailure=reason;diag.lastType=type}return false};if(diag){diag.failures||={};diag.bought||=0;diag.requests=(diag.requests||0)+1}if(own().length>=160)return fail('Army limit');if(personalityFinishEnabled(p)&&type==='soldier'&&now>=360&&count('spawner')>=4&&force().filter(e=>upgradeStats(e).dmg>0).length>=16&&!(critical&&base.hp<upgradeStats(base).hp*.65))return fail('Brood supplies the mature army');if(personalityFinishEnabled(p)&&!['assemble','push'].includes(campaign?.phase)&&(!campaign?.productionReady||!personalityFinishFunded(side))&&TYPES[type].speed&&!['soldier','spawner','woodcutter','miner'].includes(type))return fail('Economy buildup');if(p.adaptiveDefense&&['cannon','cannoneer','mage'].includes(type)&&!swarm&&!['assemble','push'].includes(campaign?.phase))return fail('No swarm');if(!afford(type))return fail('Resources');if(campaign&&['assemble','push'].includes(campaign.phase)&&!(critical&&base.hp<upgradeStats(base).hp*.5)&&!personalityFinishFunded(side,purchaseCost(type)))return fail('Recovery reserve');let center=anchor||rear;if(TYPES[type].speed&&!back&&target){const forward=force().filter(e=>e.type!=='spawner'&&e.hp>upgradeStats(e).hp*.5&&state.owner[idx(e.x,e.y)]===side).sort((a,b)=>dist(a,target)-dist(b,target))[0];if(forward&&!enemies.some(e=>dist(e,forward)<3))center=forward}
   const cells=[];if(!TYPES[type].speed){const rearward=type==='bank'||type==='beacon';for(let r=2.5;r<=(rearward?6:4);r+=1.5)for(let k=0;k<16;k++){const a=k*Math.PI/8,x=base.x+Math.cos(a)*r,y=base.y+Math.sin(a)*r;if(inside(x,y))cells.push({x,y,score:(rearward?1:-1)*f*(x+y-base.x-base.y)})}cells.sort((a,b)=>a.score-b.score)}else{for(let k=0;k<16;k++){const a=k*2.4;cells.push({x:center.x+Math.cos(a)*(1+k%3),y:center.y+Math.sin(a)*(1+k%3)})}if(['woodcutter','miner'].includes(type)){for(let y=Math.max(0,base.y-7|0);y<Math.min(N,base.y+8);y++)for(let x=Math.max(0,base.x-7|0);x<Math.min(N,base.x+8);x++)if(walk(x,y)&&state.owner[idx(x,y)]===side&&(type==='woodcutter'?state.features[idx(x,y)]===1:[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>inside(x+dx,y+dy)&&state.explored[side][idx(x+dx,y+dy)]&&state.terrain[idx(x+dx,y+dy)]&&state.features[idx(x+dx,y+dy)]!==2)))cells.unshift({x:x+.5,y:y+.5})}}
   if(p.name==='defensive'&&p.economyRecovery!==false&&['woodcutter','miner'].includes(type)){cells.length=0;cells.push(...personalityWorkerDeployments(side,type,base))}
+  if(personalityFinishEnabled(p)&&now>=360&&!TYPES[type].speed){for(let r=8;r<=12;r+=2)for(let k=0;k<16;k++){const angle=k*Math.PI/8,point={x:base.x+Math.cos(angle)*r,y:base.y+Math.sin(angle)*r};if(inside(point.x,point.y)&&state.explored[side][idx(point.x,point.y)]&&state.owner[idx(point.x,point.y)]===side&&!enemies.some(e=>upgradeStats(e).dmg>0&&dist(e,point)<attackRange(e)+2))cells.push(point)}}
   if(anchor&&!TYPES[type].speed){const preferred=[anchor];for(let k=0;k<8;k++)preferred.push({x:anchor.x+Math.cos(k*Math.PI/4),y:anchor.y+Math.sin(k*Math.PI/4)});cells.unshift(...preferred)}
-  if(['woodcutter','miner'].includes(type))cells.sort((a,b)=>(dist(a,base)+f*(a.x+a.y-base.x-base.y)*.65)-(dist(b,base)+f*(b.x+b.y-base.x-base.y)*.65));for(const cell of cells)if(command(side,{kind:'buy',type,x:cell.x,y:cell.y,...(type==='sniper'?{range:6}:{})})){if(type==='scout')brain.personalityScouts=(brain.personalityScouts||0)+1;if(['woodcutter','miner'].includes(type)){brain.personalityWorkerPurchases||={};brain.personalityWorkerPurchases[type]=(brain.personalityWorkerPurchases[type]||0)+1}return true}return false}
+  if(['woodcutter','miner'].includes(type))cells.sort((a,b)=>(dist(a,base)+f*(a.x+a.y-base.x-base.y)*.65)-(dist(b,base)+f*(b.x+b.y-base.x-base.y)*.65));for(const cell of cells)if((!exact||dist(cell,anchor)<.1)&&personalityBudgetCommand(side,{kind:'buy',type,x:cell.x,y:cell.y,...(type==='sniper'?{range:6}:{})})){if(diag){diag.bought++;diag.lastPurchase=type}if(type==='scout')brain.personalityScouts=(brain.personalityScouts||0)+1;if(['woodcutter','miner'].includes(type)){brain.personalityWorkerPurchases||={};brain.personalityWorkerPurchases[type]=(brain.personalityWorkerPurchases[type]||0)+1}return true}return fail('Deployment space')}
  const combat=force().filter(e=>TYPES[e.type].dmg>0).length,woodWanted=Math.min(p.woodGoal,count('bank')<2?1:2+Math.floor(Math.max(0,now-90)/50)),minerWanted=now<75?0:Math.min(p.minerGoal,1+Math.floor(Math.max(0,now-150)/90));
  if(personalityRecoverEconomy(side,p,brain,base,combat,enemies,buy))return;
  if(p.adaptiveDefense){
@@ -887,11 +1039,12 @@ function personalityProcure(side,p,cfg,brain,base,army,enemies,assets,castle){
   const nearbyWalls=own().filter(e=>e.type==='wall'&&dist(e,base)<7);
   if(nearbyWalls.length<2&&now>=(brain.personalityEmergencyWallAt||0)&&buy('wall',true)){brain.personalityEmergencyWallAt=now+12;return}
   const damaged=nearbyWalls.find(e=>e.hp<upgradeStats(e).hp*.6&&upgradeRecord(e).level<3);
-  if(damaged&&(!p.efficientSwarm||(brain.personalityEmergencyUpgrades||0)<2)&&command(side,{kind:'upgradeTower',id:damaged.id,branch:p.branches.wall||2})){brain.personalityEmergencyUpgrades=(brain.personalityEmergencyUpgrades||0)+1;return}
+  if(damaged&&(!p.efficientSwarm||(brain.personalityEmergencyUpgrades||0)<2)&&personalityBudgetCommand(side,{kind:'upgradeTower',id:damaged.id,branch:p.branches.wall||2})){brain.personalityEmergencyUpgrades=(brain.personalityEmergencyUpgrades||0)+1;return}
   if((now-brain.personalityDangerSince>15||base.hp<upgradeStats(base).hp*.65)&&count('sniper')<2&&(brain.personalityFallbackSnipers||0)<3&&now>=(brain.personalityFallbackSniperAt||0)&&buy('sniper',true)){brain.personalityFallbackSnipers=(brain.personalityFallbackSnipers||0)+1;brain.personalityFallbackSniperAt=now+30;return}
  }else brain.personalityDangerSince=null;
  if(critical&&own().filter(e=>!TYPES[e.type].speed&&!['bank','castle','wall'].includes(e.type)&&dist(e,base)<7).length<2){if(buy(afford('cannon')?'cannon':'tower',true))return}
  const frontline=count('soldier')+count('knight')+count('rider');if(frontline<(p.efficientSwarm&&now<90?6:p.name==='defensive'?3:2)){if(buy(p.core.includes('knight')&&afford('knight')?'knight':'soldier'))return}
+ if(personalityFinishingPurchases(side,p,brain,base,critical,buy))return;
  if(p.carrierSwarm&&now>70&&combat>=(p.efficientSwarm?7:4)&&(!p.efficientSwarm||!critical)){
   // Fund production and a guarded drain position before optional army spending.
   const workers=own().filter(e=>e.type==='woodcutter'),miners=count('miner');
@@ -899,16 +1052,16 @@ function personalityProcure(side,p,cfg,brain,base,army,enemies,assets,castle){
   if(workers.length<woodGoal&&buy('woodcutter',true))return;
   if(miners<minerGoal&&buy('miner',true))return;
   const forester=state.research?.[side]?.woodcutter?.level||1;
-  if(workers.length>=4&&forester<4&&command(side,{kind:'research',type:'woodcutter',branch:1}))return;
+  if(workers.length>=4&&forester<4&&personalityBudgetCommand(side,{kind:'research',type:'woodcutter',branch:1}))return;
   if(count('wall')<2&&buy('wall',true))return;
   if(!count('charger')&&(!p.efficientSwarm||(brain.personalityChargerPurchases||0)<3)&&buy('charger',true)){brain.personalityChargerPurchases=(brain.personalityChargerPurchases||0)+1;return}
   if(count('charger')&&count('wall')<3&&buy('wall',true))return;
-  const banks=Math.min(p.bankGoal,p.efficientSwarm?(carrierCount?6:2):2+Math.floor(Math.max(0,now-100)/60));
+  const banks=personalityFinishEnabled(p)&&now>=360&&carrierCount>=20?15:Math.min(p.bankGoal,p.efficientSwarm?(carrierCount?6:2):2+Math.floor(Math.max(0,now-100)/60));
   if(count('bank')<banks&&buy('bank',true))return;
   const carriers=count('spawner'),level=state.research?.[side]?.spawner?.level||1;
   const productionGoal=p.efficientSwarm?(level===1?3:level===2?5:level===3?12:p.carrierGoal):2;
   if(carriers<Math.min(productionGoal,p.carrierGoal)){if(buy('spawner',true))return;return}
-  if(carriers>=productionGoal&&level<4){if(command(side,{kind:'research',type:'spawner',branch:p.branches.spawner||3}))return;return}
+  if(carriers>=productionGoal&&level<4){if(personalityBudgetCommand(side,{kind:'research',type:'spawner',branch:p.branches.spawner||3}))return;return}
   if(carriers<p.carrierGoal){if(buy('spawner',true))return;return}
  }
  if(combat>=6&&count('cannoneer')+count('archer')>=3&&!count('medic')){if(buy('medic',true))return;if(!critical)return}
@@ -920,25 +1073,26 @@ function personalityProcure(side,p,cfg,brain,base,army,enemies,assets,castle){
   if(count('woodcutter')<p.woodGoal&&(brain.personalityWorkerPurchases?.woodcutter||0)<p.woodGoal+2&&buy('woodcutter',true))return;
   if(count('miner')<Math.min(3,p.minerGoal)&&(brain.personalityWorkerPurchases?.miner||0)<p.minerGoal+1&&buy('miner',true))return;
   const foresterLevel=state.research?.[side]?.woodcutter?.level||1;
-  if(count('woodcutter')>=3&&foresterLevel<4&&command(side,{kind:'research',type:'woodcutter',branch:1}))return;
+  if(count('woodcutter')>=3&&foresterLevel<4&&personalityBudgetCommand(side,{kind:'research',type:'woodcutter',branch:1}))return;
   if(count('bank')<Math.min(4,p.bankGoal)&&buy('bank',true))return;
   const towerList=own().filter(e=>!TYPES[e.type].speed&&!['castle','bank'].includes(e.type));if(towerList.length<3&&buy(towerList.length===0?'wall':towerList.length===1?'cannon':'tower',true))return;
-  if(command(side,{kind:'research',type:'spawner',branch:p.branches.spawner||3})){brain.personalityBroodMilestone=broodLevel+1;return}
+  if(personalityBudgetCommand(side,{kind:'research',type:'spawner',branch:p.branches.spawner||3})){brain.personalityBroodMilestone=broodLevel+1;return}
   brain.personalitySavingResearch='spawner L'+(broodLevel+1);return;
  }
  if(!critical&&combat>=3&&count('woodcutter')<woodWanted&&(brain.personalityWorkerPurchases?.woodcutter||0)<p.woodGoal+2&&now>8){if(buy('woodcutter',true))return;if(!count('woodcutter')&&(p.name!=='defensive'||p.economyRecovery===false||personalityWorkerDeployments(side,'woodcutter',base).length))return}
  if(!critical&&combat>=4&&count('miner')<minerWanted&&(brain.personalityWorkerPurchases?.miner||0)<p.minerGoal+1&&now>20){if(buy('miner',true))return;if(!count('miner')&&(p.name!=='defensive'||p.economyRecovery===false||personalityWorkerDeployments(side,'miner',base).length))return}
  const towers=own().filter(e=>!TYPES[e.type].speed&&!['castle','bank'].includes(e.type));
  if(!critical&&now>=p.towerAt&&combat>=4&&towers.length<Math.min(p.towerGoal,1+Math.floor((now-p.towerAt)/45))){const type=p.towers[towers.length%p.towers.length];if(buy(type,true))return;if(type!=='tower'&&buy('tower',true))return;if(!towers.length)return}
- if(!critical&&now>=45&&count('bank')>=1&&towers.length&&!brain.personalityFirstUpgrade){const tower=towers.find(e=>upgradeRecord(e).level===1);if(tower){if(command(side,{kind:'upgradeTower',id:tower.id,branch:p.branches[tower.type]||1}))brain.personalityFirstUpgrade=true;return}else brain.personalityFirstUpgrade=true}
+ if(!critical&&now>=45&&count('bank')>=1&&towers.length&&!brain.personalityFirstUpgrade){const tower=towers.find(e=>upgradeRecord(e).level===1);if(tower){if(personalityBudgetCommand(side,{kind:'upgradeTower',id:tower.id,branch:p.branches[tower.type]||1}))brain.personalityFirstUpgrade=true;return}else brain.personalityFirstUpgrade=true}
  const phase= p.name==='neutral'?(now<p.pivotAt?'poke':'boom'):p.name;
  const bankAt=p.name==='offensive'?p.pivotAt:p.name==='neutral'?p.pivotAt:25,bankGoal=now<bankAt?0:Math.min(p.bankGoal,1+Math.floor((now-bankAt)/45));
  if(!critical&&combat>=6&&count('bank')<bankGoal&&buy('bank',true))return;
- if(now>=(brain.personalityResearchAt||35)&&combat>=5){brain.personalityResearchAt=now+12;const choices=[...p.core,'soldier','medic','miner'].filter((t,i,a)=>a.indexOf(t)===i&&count(t)>=(t==='miner'?1:3));for(const type of choices){const level=state.research?.[side]?.[type]?.level||1,limit=now>270?5:now>150?4:now>80?3:2,price=upgradeCost(type,level+1,null);if(level<limit&&price&&price.every((n,k)=>money[k]>=n+(k===0?60:0))&&command(side,{kind:'research',type,branch:p.branches[type]||1}))return}
-  for(const tower of towers){const level=upgradeRecord(tower).level;if(level<(now>150?3:2)&&command(side,{kind:'upgradeTower',id:tower.id,branch:p.branches[tower.type]||1}))return}}
+ if(now>=(brain.personalityResearchAt||35)&&combat>=5){brain.personalityResearchAt=now+12;const choices=[...p.core,'soldier','medic','miner'].filter((t,i,a)=>a.indexOf(t)===i&&count(t)>=(t==='miner'?1:3));for(const type of choices){const level=state.research?.[side]?.[type]?.level||1,limit=now>270?5:now>150?4:now>80?3:2,price=upgradeCost(type,level+1,null);if(level<limit&&price&&price.every((n,k)=>money[k]>=n+(k===0?60:0))&&personalityBudgetCommand(side,{kind:'research',type,branch:p.branches[type]||1}))return}
+  for(const tower of towers){const level=upgradeRecord(tower).level;if(level<(now>150?3:2)&&personalityBudgetCommand(side,{kind:'upgradeTower',id:tower.id,branch:p.branches[tower.type]||1}))return}}
  const carrierTarget=now<p.carrierAt?0:Math.min(p.carrierGoal,1+Math.floor((now-p.carrierAt)/90));if((!critical||p.name==='defensive'&&base.hp>upgradeStats(base).hp*.3)&&combat>=5&&count('spawner')<carrierTarget){if(buy('spawner',true))return;brain.personalitySaving='spawner';if(money[0]<600||money[1]<160||money[2]<100||money[3]<120)return}else brain.personalitySaving=null;
  for(let n=0;n<cfg.batch;n++){if(own().length>=150)break;const weights={...p.weights};if(phase==='poke'){weights.soldier*=1.4;weights.rider=(weights.rider||1)*1.5;weights.spawner=0}if(p.name==='defensive'&&now<60)weights.soldier*=1.5;const ranked=Object.entries(weights).filter(([type,w])=>w>0&&!(type==='scout'&&(!p.scoutSupport||count('scout')>=2||(brain.personalityScouts||0)>=2))&&!(type==='spawner'&&count(type)>=carrierTarget)&&!(type==='medic'&&count(type)>=Math.max(1,Math.ceil(combat/4)))&&!(type==='banner'&&count(type)>=2)&&!(type==='thief'&&count(type)>=2)).map(([type,w])=>({type,score:w/(count(type)+1)})).sort((a,b)=>b.score-a.score||a.type.localeCompare(b.type));if(!critical&&ranked[0]&&p.core.includes(ranked[0].type)&&!afford(ranked[0].type))return;let bought=false;for(const {type}of ranked){if(!afford(type))continue;if(buy(type,type==='spawner'||type==='medic'||type==='banner')){bought=true;break}}if(!bought)break}
 }
+
 
 const canvas=$('map'),ctx=canvas.getContext('2d'),mini=$('mini'),mc=mini.getContext('2d');let width=1,height=1,dpr=1;
 function resize(){dpr=Math.min(devicePixelRatio||1,2);width=canvas.clientWidth;height=canvas.clientHeight;canvas.width=width*dpr;canvas.height=height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}new ResizeObserver(resize).observe(canvas);
