@@ -100,10 +100,10 @@ function afterUpgradeHit(attacker,target,hits){
  }
  if(v.level>=4&&target.type==='wall'&&v.branch===1&&attackRange(attacker)<2.5)hits.set(attacker.id,(hits.get(attacker.id)||0)+(v.level===5?4:2));
 }
-function applyUpgradeDamage(e,damage){
+function applyUpgradeDamage(e,damage,sourceSide){
  if(!damage||phased(e))return;const u=upgradeRecord(e),phantom=e.broodVariant==='phantom'||u.level>=4&&(e.type==='thief'&&u.branch===2||e.type==='spawner'&&u.branch===2);
  if(phantom&&!e.phaseUsed){e.phaseUsed=true;e.phaseUntil=state.time+(e.broodVariant==='phantom'?1:u.level===5?3:2);return}
- e.lastHit=state.time;e.hp-=damage*(upgradeStats(e).damageTaken||1)*(e.exposedUntil>state.time?1.15:1);stormDamageThreshold(e);waterDamageThreshold(e);coldDamageThreshold(e);revolutionaryThreshold(e);
+ const before=e.hp;e.lastHit=state.time;e.hp-=damage*(upgradeStats(e).damageTaken||1)*(e.exposedUntil>state.time?1.15:1);if(typeof recordSpectatorDamage==='function')recordSpectatorDamage(e,before,sourceSide);stormDamageThreshold(e);waterDamageThreshold(e);coldDamageThreshold(e);revolutionaryThreshold(e);
 }
 function repairStructure(target,amount,dt){
  if(target.hp<=0||amount<=0)return;
