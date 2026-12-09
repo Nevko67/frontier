@@ -12,7 +12,7 @@
  const orderButton=document.createElement('button');orderButton.id='ordersTab';orderButton.textContent='Orders';nav.append(orderButton);
  const batch=document.querySelector('.batch-deploy'),sniper=el('sniperBuildControls'),catalogElement=el('catalog');
  const catalogHost=section('catalogWorkspace');catalogHost.append(batch,sniper,catalogElement);recruit.append(catalogHost);
- const orderHeading=el('select').parentElement;orders.append(orderHeading,el('inspectionPanel'),el('manualOrders'),document.querySelector('.orderbar'));
+ const orderHeading=el('select').parentElement;orders.append(orderHeading,el('armyControls'),el('inspectionPanel'),el('manualOrders'),document.querySelector('.orderbar'));
  upgrades.append(el('upgradeMenu'),el('sniperUpgradeControls'));nav.after(recruit,build,upgrades,orders);
  const hint=document.createElement('p');hint.className='workspace-hint';hint.textContent='Select troops on the map to inspect them and issue orders.';orders.prepend(hint);
  const wallet=document.querySelector('aside .crown-wallet'),details=document.createElement('details'),summary=document.createElement('summary');details.className='sidebar-wallet';summary.textContent='Crown balances';details.append(summary,wallet);aside.append(details);
