@@ -1,4 +1,4 @@
-if(location.hostname.endsWith('github.io')||location.pathname.includes('/v6/')){(()=>{const go=()=>window.open('https://frontier-crowns-v5.meshedfolio.chatgpt.site/','_blank','noopener');document.getElementById('online').onclick=go;document.getElementById('introOnline').onclick=go;})();}else{'use strict';
+if(location.hostname.endsWith('github.io')||location.pathname.includes('/v6/')){(()=>{const go=()=>window.open((location.hostname.endsWith('github.io')?'https://frontier-crowns.netlify.app/?online=1':'/?online=1'),'_blank','noopener');document.getElementById('online').onclick=go;document.getElementById('introOnline').onclick=go;})();}else{'use strict';
 (()=>{
  const el=id=>document.getElementById(id);let config=null,room=null,timer=null,polling=false,googleLoaded=false,first=true;
  const network=window.FrontierNetwork={active:false,async send(command){try{await api('/api/rooms/'+room+'/command','POST',command)}catch(e){message(e.message)}}};
